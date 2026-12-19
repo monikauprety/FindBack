@@ -1,0 +1,3 @@
+# FindBack moderation console: never crawl or index.
+User-agent: *
+Disallow: /

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FindBack.Api/FindBack.Api.csproj" />
+    <Project Path="src/FindBack.Application/FindBack.Application.csproj" />
+    <Project Path="src/FindBack.Domain/FindBack.Domain.csproj" />
+    <Project Path="src/FindBack.Infrastructure/FindBack.Infrastructure.csproj" />
+    <Project Path="src/FindBack.Matching/FindBack.Matching.csproj" />
+  </Folder>
+</Solution>

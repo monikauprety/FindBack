@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Landing pages may be indexed by search engines; signed-in pages switch this to noindex at runtime.
+         noai/noimageai and the TDM reservation opt the whole site out of AI training and data mining. -->
+    <meta name="robots" content="index, follow, noarchive, noai, noimageai" />
+    <meta name="tdm-reservation" content="1" />
+    <meta name="description" content="FindBack keeps lost and found reports in one register, compares them, and lets people get in touch only after a claim is accepted." />
+    <meta name="theme-color" content="#f3eee3" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#14161b" media="(prefers-color-scheme: dark)" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://apis.google.com https://www.gstatic.com https://www.google.com; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' http://localhost:5080 https:; frame-src https://find-back-app.firebaseapp.com https://www.google.com https://recaptcha.google.com; base-uri 'none'; form-action 'self'" />
+    <script src="/theme-init.js"></script>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>FindBack · Lost and found register</title>
+  </head>
+  <body>
+    <noscript>FindBack needs JavaScript to run in the browser.</noscript>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pure, dependency-free matching library so the evaluation harness and API share identical scoring code. -->
+</Project>

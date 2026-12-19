@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FindBack.Domain\FindBack.Domain.csproj" />
+    <ProjectReference Include="..\FindBack.Matching\FindBack.Matching.csproj" />
+  </ItemGroup>
+</Project>
