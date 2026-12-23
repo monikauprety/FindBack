@@ -55,7 +55,7 @@ public sealed class DataSeeder(
                 FullName = name,
                 PhoneNumber = phone,
                 AccountState = AccountState.Active,
-                CreatedAt = now,
+                CreatedAt = now.AddDays(-30), // past the limits for new accounts
                 ConsentVersion = "seed",
                 ConsentAcceptedAt = now
             };
