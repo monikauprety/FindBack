@@ -8,8 +8,8 @@ import { useAuth } from '../lib/auth';
 import { accountApi } from '../lib/endpoints';
 import { formatDate } from '../lib/format';
 import { profileSchema } from '../lib/validation';
-import { sendPasswordReset } from '../lib/firebase';
-import { SignInPanel } from './Auth';
+import { currentFirebaseUser, linkPhoneCode, sendPasswordReset } from '../lib/firebase';
+import { PhoneForm, SignInPanel } from './Auth';
 import { Button, FormAlert, Notice, TextInput, useTitle } from '../components/ui';
 import { Icon } from '../components/Icon';
 
@@ -22,6 +22,7 @@ export function AccountPage() {
       <h1>Account</h1>
       <p className="mono small muted">Member since {formatDate(user.createdAt)} · {user.email}</p>
       <ProfileForm />
+      <PhoneVerification />
       <PasswordForm />
       <Sessions />
       <DeleteAccount />
@@ -47,7 +48,7 @@ function ProfileForm() {
   return (
     <form className="sheet stack" onSubmit={submit} noValidate>
       <h2>Your details</h2>
-      <p className="small muted">Never shown on listings. Shared with one other person only after a claim between you is accepted.</p>
+      <p className="small muted">Never shown on listings. For each report and claim you choose what the other person sees once a claim is accepted.</p>
       {msg ? <Notice tone={msg.ok ? 'ok' : 'bad'}>{msg.text}</Notice> : null}
       <div className="form-grid">
         <TextInput id="fullName" label="Name" autoComplete="name" error={errors.fullName?.message} {...register('fullName')} />
@@ -56,6 +57,44 @@ function ProfileForm() {
       <p className="small muted">Changing the email address is not available yet.</p>
       <div><Button type="submit" busy={isSubmitting}>Save</Button></div>
     </form>
+  );
+}
+
+/**
+ * Firebase texts the code and links the number to its user; the API then reads the number from that user's ID token.
+ * Firebase forgets its user on a reload, so the person may have to sign in once more first.
+ */
+function PhoneVerification() {
+  const { user, setUser } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  if (!user) return null;
+
+  const finish = async (u: User) => {
+    setUser(await accountApi.verifyPhone(await u.getIdToken(true)));
+    setOpen(false);
+  };
+
+  return (
+    <div className="sheet stack">
+      <h2>Phone verification</h2>
+      {user.phoneVerified ? <Notice tone="ok">{user.phoneNumber} is verified.</Notice> : (
+        <Notice tone="warn">Your number is not verified, so it is not shared with anyone, even if you choose to share it. People also see on your claims that it is not verified.</Notice>
+      )}
+      {!open ? (
+        <div><Button type="button" variant="outline" onClick={() => { setFirebaseUser(currentFirebaseUser()); setOpen(true); }}>{user.phoneVerified ? 'Use a different number' : 'Verify my number'}</Button></div>
+      ) : (
+        <>
+          {firebaseUser ? <PhoneForm send={linkPhoneCode(firebaseUser)} onUser={finish} defaultNumber={user.phoneVerified ? undefined : user.phoneNumber ?? undefined} /> : (
+            <>
+              <p><strong>Sign in once more to confirm it is you.</strong> Then we text a code to your phone.</p>
+              <SignInPanel onUser={async (u) => setFirebaseUser(u)} submitLabel="Continue" showForgot={false} />
+            </>
+          )}
+          <div><Button type="button" variant="plain" onClick={() => setOpen(false)}>Not now</Button></div>
+        </>
+      )}
+    </div>
   );
 }
 

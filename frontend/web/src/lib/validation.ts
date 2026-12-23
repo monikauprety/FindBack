@@ -77,11 +77,12 @@ export const reportSchema = z
     placeName: z.string().trim().max(120).optional().or(z.literal('')),
     placeArea: z.string().trim().max(120).optional().or(z.literal('')),
     placeDetail: z.string().trim().max(200).optional().or(z.literal('')),
-    preferredContactMethod: z.enum(['Email', 'Phone', 'EmailOrPhone']),
+    preferredContactMethod: z.enum(['Email', 'Phone', 'EmailOrPhone', 'InApp']),
     holdingArrangement: z.enum(['WithFinder', 'HandedToOffice', 'HandedToSecurity', 'Other']).optional(),
     holdingLocation: z.string().trim().max(200).optional().or(z.literal('')),
     withheldDetails: z.string().trim().max(500).optional().or(z.literal('')),
-    verificationQuestion: z.string().trim().max(200).optional().or(z.literal('')),
+    /** Up to three; unused ones stay empty. */
+    questions: z.array(z.string().trim().max(200)).max(3),
   })
   .superRefine((v, ctx) => {
     const today = new Date();
@@ -94,18 +95,24 @@ export const reportSchema = z
       ctx.addIssue({ code: 'custom', path: ['identifierValue'], message: 'An IMEI has exactly 15 digits' });
     if (v.type === 'Found' && !v.holdingArrangement)
       ctx.addIssue({ code: 'custom', path: ['holdingArrangement'], message: 'Tell people where the item is being held' });
+    if (v.type === 'Found') {
+      const asked = v.questions.map((q) => q.trim().toLowerCase());
+      if (asked.every((q) => !q)) ctx.addIssue({ code: 'custom', path: ['questions', 0], message: 'Ask at least one question, so you can tell the real owner' });
+      asked.forEach((q, i) => {
+        if (q && q.length < 5) ctx.addIssue({ code: 'custom', path: ['questions', i], message: 'Write a full question' });
+        if (q && asked.indexOf(q) < i) ctx.addIssue({ code: 'custom', path: ['questions', i], message: 'You already ask this' });
+      });
+    }
   });
 
 export type ReportFormValues = z.infer<typeof reportSchema>;
 
 export const claimSchema = z.object({
   message: z.string().trim().min(20, 'Explain in at least 20 characters why you believe this is the item').max(1000),
-  verificationAnswer: z.string().trim().max(500).optional().or(z.literal('')),
-});
-
-/** When the finder set a question, an answer is required. */
-export const claimSchemaWithQuestion = claimSchema.extend({
-  verificationAnswer: z.string().trim().min(1, 'Answer the question').max(500),
+  /** One answer for each of the finder's questions, all required. */
+  answers: z.array(z.string().trim().min(1, 'Answer the question').max(500)),
+  number: z.string().trim().max(80).refine((v) => !v || v.replace(/[^a-z0-9]/gi, '').length >= 4, 'The number must contain at least 4 letters or digits'),
+  contactMethod: z.enum(['Email', 'Phone', 'EmailOrPhone', 'InApp']),
 });
 
 export const flagSchema = z.object({

@@ -45,7 +45,7 @@ export function ReportDetailPage() {
     ['Identifying marks', r.identifyingMarks],
     ['Unique identifier', r.hasUniqueIdentifier ? `${r.uniqueIdentifierType} recorded (stored only as a keyed hash)` : null],
     ['Holding arrangement', r.holdingArrangement], ['Held at', r.holdingLocation],
-    ['Verification question', r.verificationQuestion], ['Withheld details (private)', r.withheldDetails],
+    ['Questions for claimants', r.questions.join(' · ')], ['Withheld details (private)', r.withheldDetails],
     ['Preferred contact', r.preferredContactMethod],
     ['Created', formatDateTime(r.createdAt)], ['Updated', formatDateTime(r.updatedAt)],
     ['Moderation note', r.moderationNote],
@@ -59,6 +59,7 @@ export function ReportDetailPage() {
         <Badge value={r.status} />
         {r.hiddenPendingReview && <span className="muted">Hidden until its flags are reviewed ·</span>}
         <span className="muted">{r.type} report #{r.id}</span>
+        <Link to={`/claims?itemType=${r.type}&itemId=${r.id}`}>Claims on this report</Link>
       </div>
       <ErrorBanner error={remove.error ?? restore.error ?? removeImage.error} />
 

@@ -1,5 +1,5 @@
 import type {
-  AppNotification, AuthResult, Category, Claim, ContactExchange, Dashboard, FlagReason, FoundReportInput, ImageInfo, ItemType,
+  AppNotification, AuthResult, Category, Claim, ClaimMessage, ContactExchange, ContactMethod, Dashboard, FlagReason, FoundReportInput, HandoverCode, ImageInfo, ItemType,
   LostReportInput, Match, MatchResponse, MyReport, PagedResult, Place, ReportDetail, ReportStatus, ReportSummary, SearchSort,
   StatusHistoryEntry, UserProfile,
 } from '@shared/api-types';
@@ -25,6 +25,8 @@ export const authApi = {
 export const accountApi = {
   me: () => api<UserProfile>('/api/account'),
   update: (fullName: string, phoneNumber: string) => api<UserProfile>('/api/account', { method: 'PUT', json: { fullName, phoneNumber } }),
+  /** Needs an ID token of the caller's own Firebase user after a phone number was linked to it. */
+  verifyPhone: (idToken: string) => api<UserProfile>('/api/account/phone/verify', { method: 'POST', json: { idToken } }),
   /** Needs an ID token from a Firebase sign-in made in the last few minutes. */
   remove: (idToken: string) => api<void>('/api/account/delete', { method: 'POST', json: { idToken } }),
 };
@@ -76,14 +78,20 @@ export const matchesApi = {
 };
 
 export const claimsApi = {
-  create: (body: { itemType: ItemType; itemId: number; matchId?: number | null; message: string; verificationAnswer?: string | null }) =>
+  create: (body: { itemType: ItemType; itemId: number; matchId?: number | null; message: string; answers: string[]; number?: string | null; contactMethod: ContactMethod }) =>
     api<Claim>('/api/claims', { method: 'POST', json: body }),
   get: (id: number) => api<Claim>(`/api/claims/${id}`),
-  accept: (id: number, note?: string) => api<Claim>(`/api/claims/${id}/accept`, { method: 'POST', json: { note } }),
-  reject: (id: number, note?: string) => api<Claim>(`/api/claims/${id}/reject`, { method: 'POST', json: { note } }),
+  /** `answerMatches`: for each answer, whether it fits the item. Accepting needs a yes for every one. */
+  accept: (id: number, answerMatches: (boolean | null)[], note?: string) => api<Claim>(`/api/claims/${id}/accept`, { method: 'POST', json: { answerMatches, note } }),
+  reject: (id: number, answerMatches: (boolean | null)[], note?: string) => api<Claim>(`/api/claims/${id}/reject`, { method: 'POST', json: { answerMatches, note } }),
   withdraw: (id: number) => api<Claim>(`/api/claims/${id}/withdraw`, { method: 'POST', json: {} }),
   release: (id: number, note?: string) => api<Claim>(`/api/claims/${id}/release`, { method: 'POST', json: { note } }),
   contact: (id: number) => api<ContactExchange>(`/api/claims/${id}/contact`),
+  messages: (id: number) => api<ClaimMessage[]>(`/api/claims/${id}/messages`),
+  sendMessage: (id: number, body: string) => api<ClaimMessage>(`/api/claims/${id}/messages`, { method: 'POST', json: { body } }),
+  handoverCode: (id: number) => api<HandoverCode>(`/api/claims/${id}/handover-code`, { method: 'POST', json: {} }),
+  handover: (id: number, code: string) => api<Claim>(`/api/claims/${id}/handover`, { method: 'POST', json: { code } }),
+  report: (id: number, reason: string) => api<Claim>(`/api/claims/${id}/report`, { method: 'POST', json: { reason } }),
 };
 
 export const notificationsApi = {

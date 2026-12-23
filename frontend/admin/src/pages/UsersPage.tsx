@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import type { AccountState, AdminUser, PagedResult } from '@shared/api-types';
 import { api, qs } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -72,7 +73,7 @@ export function UsersPage() {
                       {u.deactivationReason && <div className="muted small">{u.deactivationReason}</div>}
                     </td>
                     <td>{u.roles.join(', ')}</td>
-                    <td>{u.lostReports} lost · {u.foundReports} found</td>
+                    <td>{u.lostReports} lost · {u.foundReports} found<br /><Link to={`/claims?claimantId=${u.id}`}>Claims</Link></td>
                     <td>{formatDate(u.createdAt)}</td>
                     <td className="actions">
                       {u.id === me?.id ? (

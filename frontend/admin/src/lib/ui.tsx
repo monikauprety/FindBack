@@ -51,6 +51,7 @@ export function Empty({ children }: { children: ReactNode }) {
 const statusTone: Record<string, string> = {
   Active: 'tone-ok', Matched: 'tone-info', Claimed: 'tone-info', Recovered: 'tone-muted', Withdrawn: 'tone-muted', Removed: 'tone-bad',
   Pending: 'tone-warn', Upheld: 'tone-bad', Dismissed: 'tone-muted', Failed: 'tone-bad', Succeeded: 'tone-ok', Running: 'tone-info',
+  Accepted: 'tone-ok', Rejected: 'tone-muted', Cancelled: 'tone-muted', Fraudulent: 'tone-bad', Reported: 'tone-warn',
   Deactivated: 'tone-bad', PendingVerification: 'tone-warn', Deleted: 'tone-muted',
 };
 

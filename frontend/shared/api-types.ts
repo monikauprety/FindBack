@@ -6,19 +6,21 @@
 
 export type ItemType = 'Lost' | 'Found';
 export type ReportStatus = 'Active' | 'Matched' | 'Claimed' | 'Recovered' | 'Withdrawn' | 'Removed';
-export type ContactMethod = 'Email' | 'Phone' | 'EmailOrPhone';
+/** InApp: share nothing, write to each other in FindBack. */
+export type ContactMethod = 'Email' | 'Phone' | 'EmailOrPhone' | 'InApp';
 export type HoldingArrangement = 'WithFinder' | 'HandedToOffice' | 'HandedToSecurity' | 'Other';
 export type IdentifierType = 'SerialNumber' | 'Imei' | 'DocumentNumber' | 'Other';
 export type AccountState = 'PendingVerification' | 'Active' | 'Deactivated' | 'Deleted';
 export type MatchState = 'Suggested' | 'Confirmed' | 'Dismissed' | 'Invalidated';
 export type MatchResponse = 'Pending' | 'Confirmed' | 'Dismissed';
 export type ClaimStatus = 'Pending' | 'Accepted' | 'Rejected' | 'Withdrawn' | 'Cancelled';
+export type NumberCheck = 'NotAsked' | 'NotGiven' | 'NothingToCompare' | 'Match' | 'NoMatch';
 export type FlagReason = 'Inaccurate' | 'Offensive' | 'Fraudulent' | 'UnsafeImage' | 'Other';
 export type FlagReviewStatus = 'Pending' | 'Upheld' | 'Dismissed';
 export type JobStatus = 'Pending' | 'Running' | 'Succeeded' | 'Failed';
 export type NotificationType =
   | 'CandidateMatch' | 'MatchResponse' | 'ClaimSubmitted' | 'ClaimAccepted' | 'ClaimRejected'
-  | 'ReportStatusChanged' | 'ReportModerated' | 'AccountNotice';
+  | 'ReportStatusChanged' | 'ReportModerated' | 'AccountNotice' | 'ClaimMessage';
 export type SearchSort = 'Relevance' | 'Newest' | 'Oldest' | 'EventDateDesc';
 
 /** RFC 9457 problem details as returned by the API. */
@@ -44,6 +46,8 @@ export interface UserProfile {
   fullName: string;
   email: string;
   phoneNumber: string | null;
+  /** Only a verified number is ever shared with another person. */
+  phoneVerified: boolean;
   emailVerified: boolean;
   accountState: AccountState;
   roles: string[];
@@ -121,10 +125,14 @@ export interface ReportDetail {
   preferredContactMethod: ContactMethod | null;
   holdingArrangement: HoldingArrangement | null;
   holdingLocation: string | null;
-  verificationQuestion: string | null;
+  questions: string[];
+  /** Found reports: claimants are asked for the serial, IMEI or document number. */
+  asksForNumber: boolean;
   withheldDetails: string | null;
   status: ReportStatus;
   images: ImageInfo[];
+  /** Photos of documents are shown only to an accepted claimant. */
+  photosHidden: boolean;
   isOwner: boolean;
   createdAt: string;
   updatedAt: string;
@@ -173,7 +181,7 @@ export interface FoundReportInput extends ReportInputBase {
   holdingArrangement: HoldingArrangement;
   holdingLocation?: string | null;
   withheldDetails?: string | null;
-  verificationQuestion?: string | null;
+  questions: string[];
 }
 
 export interface StatusHistoryEntry {
@@ -228,25 +236,52 @@ export interface Claim {
   itemTitle: string;
   status: ClaimStatus;
   message: string;
-  verificationAnswer: string | null;
-  verificationQuestion: string | null;
+  answers: ClaimAnswer[];
+  /** Only for the reporter. */
+  numberCheck: NumberCheck | null;
   responseNote: string | null;
   createdAt: string;
   respondedAt: string | null;
   iAmClaimant: boolean;
   claimantFirstName: string | null;
   matchId: number | null;
-  /** Only for the reporter, and only when a single claim is loaded. */
+  handedOverAt: string | null;
+  /** The rest is filled only when a single claim is loaded; the history only for the reporter. */
   claimantHistory: ClaimantHistory | null;
+  showsHandoverCode: boolean;
+  entersHandoverCode: boolean;
+  reportedByMe: boolean;
+}
+
+export interface ClaimAnswer {
+  question: string;
+  answer: string;
+  /** The reporter's judgement; always null for the claimant. */
+  matches: boolean | null;
+}
+
+export interface ClaimMessage {
+  id: number;
+  mine: boolean;
+  body: string;
+  createdAt: string;
+}
+
+export interface HandoverCode {
+  code: string;
+  expiresAt: string;
 }
 
 export interface ClaimantHistory {
   memberSince: string;
+  phoneVerified: boolean;
   claimsMade: number;
   claimsAccepted: number;
   claimsRejected: number;
+  claimsFraudulent: number;
+  handoversConfirmed: number;
   otherOpenClaims: number;
-  earlierOnThisReport: { id: number; status: ClaimStatus; verificationAnswer: string | null; createdAt: string }[];
+  earlierOnThisReport: { id: number; status: ClaimStatus; answers: ClaimAnswer[]; createdAt: string }[];
 }
 
 export interface ContactParty {
@@ -312,6 +347,42 @@ export interface AdminReport {
   isDeleted: boolean;
 }
 
+export interface AdminClaim {
+  id: number;
+  itemType: ItemType;
+  itemId: number;
+  itemTitle: string;
+  status: ClaimStatus;
+  createdAt: string;
+  claimantId: string;
+  claimantName: string;
+  claimantEmail: string;
+  claimantState: AccountState;
+  claimantPhoneVerified: boolean;
+  claimantSince: string;
+  claimantClaims: number;
+  claimantRejected: number;
+  claimantFraudulent: number;
+  reporterId: string;
+  reporterName: string;
+  message: string;
+  answers: ClaimAnswer[];
+  numberCheck: NumberCheck;
+  handedOverAt: string | null;
+  reportedAt: string | null;
+  reportedByClaimant: boolean;
+  reportReason: string | null;
+  moderatedAt: string | null;
+  moderationNote: string | null;
+  isFraudulent: boolean;
+}
+
+export interface AdminClaimMessage {
+  fromClaimant: boolean;
+  body: string;
+  createdAt: string;
+}
+
 export interface AdminFlag {
   id: number;
   itemType: ItemType;
@@ -345,6 +416,7 @@ export interface Stats {
   confirmedMatches: number;
   pendingClaims: number;
   acceptedClaims: number;
+  reportedClaims: number;
   pendingFlags: number;
   failedJobs: number;
   pendingJobs: number;

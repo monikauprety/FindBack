@@ -745,3 +745,12 @@ aside dl.fields dd { border-top: 0; padding-top: 2px; }
 
 /* Jump links in the report form land the field below the sticky header. */
 input, select, textarea { scroll-margin-top: 120px; }
+
+/* Claim page: conversation, answers and hand-over code */
+.messages { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 420px; overflow-y: auto; }
+.messages li { justify-self: start; max-width: 85%; padding: 10px 14px; border: 1.5px solid var(--line-strong); border-radius: var(--radius); overflow-wrap: anywhere; }
+.messages li.is-mine { justify-self: end; background: var(--pen-wash); }
+.messages p { margin: 0 0 4px; }
+.answer + .answer { border-top: 1.5px solid var(--line-strong); padding-top: 14px; }
+.answer h3 { margin-top: 0; }
+.handover-code { font-size: 2.4rem; font-weight: 700; letter-spacing: .18em; margin: 0; }

@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, type FieldPath } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FoundReportInput, IdentifierType, ItemType, LostReportInput, ReportDetail } from '@shared/api-types';
 import { ApiError } from '../lib/api';
 import { reportsApi } from '../lib/endpoints';
-import { holdingLabel, identifierLabel, toIsoDate } from '../lib/format';
+import { CONTACT_OPTIONS, holdingLabel, identifierLabel, looksLikeHomeAddress, toIsoDate } from '../lib/format';
 import { reportSchema, type ReportFormValues } from '../lib/validation';
 import { CategorySelect, PlacePicker } from '../components/Pickers';
 import { Button, Choices, ErrorBox, FormAlert, Loading, Notice, TextArea, TextInput, reportPath, useTitle } from '../components/ui';
 import { Icon } from '../components/Icon';
+import { PhoneHint } from './Claims';
 
 export function ReportChooserPage() {
   useTitle('New report');
@@ -27,11 +28,11 @@ export function ReportChooserPage() {
   );
 }
 
-const SERVER_FIELDS: Record<string, keyof ReportFormValues> = {
+const SERVER_FIELDS: Record<string, FieldPath<ReportFormValues>> = {
   title: 'title', categoryid: 'categoryId', description: 'description', lostdate: 'eventDate', founddate: 'eventDate',
   color: 'color', brand: 'brand', model: 'model', material: 'material', size: 'size', identifyingmarks: 'identifyingMarks',
   'uniqueidentifier.value': 'identifierValue', holdinglocation: 'holdingLocation', withhelddetails: 'withheldDetails',
-  verificationquestion: 'verificationQuestion', placedetail: 'placeDetail', place: 'placeName',
+  questions: 'questions.0', placedetail: 'placeDetail', place: 'placeName',
 };
 
 function defaults(type: ItemType, r?: ReportDetail): ReportFormValues {
@@ -41,9 +42,9 @@ function defaults(type: ItemType, r?: ReportDetail): ReportFormValues {
     material: r?.material ?? '', size: r?.size ?? '', identifyingMarks: r?.identifyingMarks ?? '',
     identifierType: r?.uniqueIdentifierType ?? 'SerialNumber', identifierValue: '',
     placeId: r?.location?.isCurated ? r.location.id : null, placeName: r?.location?.name ?? '', placeArea: r?.location?.areaOrCity ?? '',
-    placeDetail: r?.placeDetail ?? '', preferredContactMethod: r?.preferredContactMethod ?? 'Email',
+    placeDetail: r?.placeDetail ?? '', preferredContactMethod: r?.preferredContactMethod ?? 'InApp',
     holdingArrangement: r?.holdingArrangement ?? (type === 'Found' ? 'WithFinder' : undefined),
-    holdingLocation: r?.holdingLocation ?? '', withheldDetails: r?.withheldDetails ?? '', verificationQuestion: r?.verificationQuestion ?? '',
+    holdingLocation: r?.holdingLocation ?? '', withheldDetails: r?.withheldDetails ?? '', questions: [0, 1, 2].map((i) => r?.questions[i] ?? ''),
   };
 }
 
@@ -86,7 +87,7 @@ export function ReportFormPage() {
       } else {
         const body: FoundReportInput = {
           ...base, foundDate: v.eventDate, holdingArrangement: v.holdingArrangement ?? 'WithFinder', holdingLocation: blank(v.holdingLocation),
-          withheldDetails: blank(v.withheldDetails), verificationQuestion: blank(v.verificationQuestion),
+          withheldDetails: blank(v.withheldDetails), questions: v.questions.map((x) => x.trim()).filter(Boolean),
         };
         saved = id ? await reportsApi.updateFound(id, body) : await reportsApi.createFound(body);
       }
@@ -109,7 +110,8 @@ export function ReportFormPage() {
   if (id && existing.isLoading) return <Loading />;
   if (id && existing.error) return <ErrorBox error={existing.error} retry={() => void existing.refetch()} />;
   const found = type === 'Found';
-  const place = watch(['placeId', 'placeName', 'placeArea']);
+  const place = watch(['placeId', 'placeName', 'placeArea', 'placeDetail', 'holdingLocation']);
+  const questions = watch('questions');
   const [title, categoryId, description, eventDate, holding] = watch(['title', 'categoryId', 'description', 'eventDate', 'holdingArrangement']);
 
   // Required answers, checked with the same thresholds as the validation rules, for the progress panel.
@@ -118,7 +120,7 @@ export function ReportFormPage() {
     { label: 'Category', done: !!categoryId, href: '#categoryId' },
     { label: 'Description', done: (description ?? '').trim().length >= 10, href: '#description' },
     { label: found ? 'Date found' : 'Date lost', done: /^\d{4}-\d{2}-\d{2}$/.test(eventDate ?? ''), href: '#eventDate' },
-    ...(found ? [{ label: 'Where it is held', done: !!holding, href: '#sec-now' }] : []),
+    ...(found ? [{ label: 'Where it is held', done: !!holding, href: '#sec-now' }, { label: 'A question for claimants', done: (questions?.[0] ?? '').trim().length >= 5, href: '#questions-0' }] : []),
   ];
   const doneCount = required.filter((r) => r.done).length;
   const sections = [
@@ -126,7 +128,7 @@ export function ReportFormPage() {
     { id: 'sec-details', label: 'Details' },
     { id: 'sec-number', label: 'Serial or ID number' },
     { id: 'sec-where', label: found ? 'Where you found it' : 'Where you lost it' },
-    ...(found ? [{ id: 'sec-now', label: 'Where it is now' }, { id: 'sec-private', label: 'Kept off the listing' }] : []),
+    ...(found ? [{ id: 'sec-now', label: 'Where it is now' }, { id: 'sec-private', label: 'Questions for claimants' }] : []),
     { id: 'sec-contact', label: 'Contact' },
   ];
   const num = (sid: string) => String(sections.findIndex((x) => x.id === sid) + 1);
@@ -181,7 +183,7 @@ export function ReportFormPage() {
 
         <section className="form-section" aria-labelledby="sec-number">
           {head('sec-number', 'Serial, IMEI or document number', 'Optional · private')}
-          <p className="private-note"><Icon name="shield" size={16} />If both reports carry the same number, they go straight to the top of each other's list. It is stored scrambled, never shown to anyone, and never shown back to you in full.</p>
+          <p className="private-note"><Icon name="shield" size={16} />For a bank card use only the last 4 digits. If both reports carry the same number, they go straight to the top of each other's list. It is stored scrambled, never shown to anyone, and never shown back to you in full.</p>
           {existing.data?.hasUniqueIdentifier && !clearId ? <Notice tone="ok">{`A ${identifierLabel[existing.data.uniqueIdentifierType ?? 'Other'].toLowerCase()} ending ${existing.data.uniqueIdentifierHint ?? ''} is on file. Type a new one to replace it.`}</Notice> : null}
           <Controller control={control} name="identifierType" render={({ field }) => (
             <Choices<IdentifierType> legend="Type of number" name="identifierType" value={field.value} onChange={field.onChange}
@@ -195,7 +197,8 @@ export function ReportFormPage() {
           {head('sec-where', found ? 'Where you found it' : 'Where you lost it', 'Optional · helps matching')}
           <PlacePicker value={{ placeId: place[0] ?? null, placeName: place[1] ?? '', placeArea: place[2] ?? '' }}
             onChange={(p) => { setValue('placeId', p.placeId); setValue('placeName', p.placeName); setValue('placeArea', p.placeArea); }} />
-          <TextInput id="placeDetail" label="More about the spot" optional placeholder="second floor, by the lifts" maxLength={200} {...register('placeDetail')} />
+          <TextInput id="placeDetail" label="More about the spot" optional placeholder="second floor, by the lifts" maxLength={200} hint="Everyone can read this. Leave out home addresses." {...register('placeDetail')} />
+          {looksLikeHomeAddress(place[1], place[2], place[3]) ? <Notice tone="warn" title="Is this a home address?">The listing is public. Name a nearby street corner, stop or landmark instead.</Notice> : null}
         </section>
 
         {found ? (
@@ -208,12 +211,18 @@ export function ReportFormPage() {
               )} />
               {errors.holdingArrangement ? <span className="field"><span className="error" role="alert"><Icon name="cross" size={14} />{errors.holdingArrangement.message}</span></span> : null}
               <TextInput id="holdingLocation" label="Kept at (shown publicly)" optional placeholder="Library front desk" maxLength={200} hint="A desk or office, not your home address." error={errors.holdingLocation?.message} {...register('holdingLocation')} />
+              {looksLikeHomeAddress(place[4]) ? <Notice tone="warn" title="Is this a home address?">The listing is public. Write “with me” and agree on a public meeting place later.</Notice> : null}
             </section>
             <section className="form-section" aria-labelledby="sec-private">
-              {head('sec-private', 'Kept off the listing', 'Recommended')}
+              {head('sec-private', 'Telling the real owner apart', 'Required')}
               <TextArea id="withheldDetails" label="Private detail (only you see this)" optional maxLength={500} placeholder="A name on a card inside; a sticker on the back"
                 hint="Never shown to others and never used for matching. Compare it with what a claimant tells you." error={errors.withheldDetails?.message} {...register('withheldDetails')} />
-              <TextInput id="verificationQuestion" label="Question for anyone who claims it (shown publicly)" optional maxLength={200} hint="Claimants must answer it. Ask something that is hard to guess." placeholder="What is in the front pocket?" error={errors.verificationQuestion?.message} {...register('verificationQuestion')} />
+              <p className="small muted">Everyone who claims the item must answer your questions, and you judge each answer. Ask things that only the owner can know, that the listing and photos do not give away, and that are hard to guess.</p>
+              {[0, 1, 2].map((i) => (
+                <TextInput key={i} id={`questions-${i}`} label={`Question ${i + 1}`} optional={i > 0} maxLength={200}
+                  placeholder={['What is in the front pocket?', 'What is written on the inside?', 'Where exactly did you lose it?'][i]}
+                  error={errors.questions?.[i]?.message} {...register(`questions.${i}`)} />
+              ))}
             </section>
           </>
         ) : null}
@@ -222,9 +231,10 @@ export function ReportFormPage() {
           {head('sec-contact', 'Contact')}
           <Controller control={control} name="preferredContactMethod" render={({ field }) => (
             <Choices legend="If you accept a claim, share my" name="contact" value={field.value} onChange={field.onChange}
-              options={[{ value: 'Email', label: 'Email' }, { value: 'Phone', label: 'Phone number' }, { value: 'EmailOrPhone', label: 'Email and phone' }]} />
+              options={CONTACT_OPTIONS} />
           )} />
-          <p className="private-note"><Icon name="shield" size={16} />Nothing in this section appears on the listing. It is shared only with the other person, after a claim is accepted.</p>
+          <PhoneHint method={watch('preferredContactMethod')} />
+          <p className="private-note"><Icon name="shield" size={16} />Nothing in this section appears on the listing. Once you accept a claim, you and the other person can always write to each other in FindBack. A phone number is shared only after you verified it on your account page.</p>
         </section>
 
         <FormAlert error={error} onRetry={() => void submit()} retrying={isSubmitting} />
