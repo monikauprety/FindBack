@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Identity;
 
 namespace FindBack.Domain;
 
-/// <summary>Registered account holder (ERD "User"). Password hashing is delegated to ASP.NET Core Identity.</summary>
+/// <summary>Registered account holder (ERD "User"). Credentials are held by Firebase Authentication; no password is stored.</summary>
 public class ApplicationUser : IdentityUser<Guid>
 {
     public string FullName { get; set; } = string.Empty;
@@ -39,7 +39,7 @@ public class Location
     public string NormalizedArea { get; set; } = string.Empty;
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
-    /// <summary>Curated (admin-maintained) places appear in suggestions; user-entered ones are kept private to reports.</summary>
+    /// <summary>Curated (admin-maintained) places appear in suggestions and are shared; a user-entered place belongs to one report.</summary>
     public bool IsCurated { get; set; }
     public DateTime CreatedAt { get; set; }
 }
@@ -96,6 +96,11 @@ public abstract class ItemReport
     public bool IsDeleted { get; set; }
     public DateTime? DeletedAt { get; set; }
     public string? ModerationNote { get; set; }
+    /// <summary>Set when enough different users flag the report; it stays out of search, matching and claims until a moderator reviews the flags.</summary>
+    public bool HiddenPendingReview { get; set; }
+
+    /// <summary>Whether people other than the owner and moderators may see the report.</summary>
+    public bool IsPubliclyVisible => !IsDeleted && !HiddenPendingReview && ReportStatuses.IsOpen(StatusCode);
 
     public ReportStatusCode StatusCode
     {
@@ -198,8 +203,28 @@ public class Claim
     public DateTime CreatedAt { get; set; }
     public DateTime? RespondedAt { get; set; }
 
+    // Contact details as they were when the claim was accepted, so later profile changes are not passed on to
+    // someone met once. Erased as soon as the claim ends or the sharing period is over.
+    public string? SharedOwnerName { get; set; }
+    public string? SharedOwnerEmail { get; set; }
+    public string? SharedOwnerPhone { get; set; }
+    public string? SharedClaimantName { get; set; }
+    public string? SharedClaimantEmail { get; set; }
+    public string? SharedClaimantPhone { get; set; }
+
     public ItemType ItemType => LostItemId.HasValue ? ItemType.Lost : ItemType.Found;
     public int ItemId => LostItemId ?? FoundItemId ?? 0;
+
+    /// <summary>Ends the claim and erases the shared contact details. Every transition out of Pending/Accepted goes through here.</summary>
+    public void Close(ClaimStatus status, DateTime now)
+    {
+        Status = status;
+        RespondedAt = now;
+        EraseSharedContact();
+    }
+
+    public void EraseSharedContact() =>
+        SharedOwnerName = SharedOwnerEmail = SharedOwnerPhone = SharedClaimantName = SharedClaimantEmail = SharedClaimantPhone = null;
 }
 
 public class Notification

@@ -1013,7 +1013,7 @@ IF NOT EXISTS (
 )
 BEGIN
     INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261127084517_InitialCreate', N'10.0.15');
+    VALUES (N'20261127084517_InitialCreate', N'10.0.16');
 END;
 
 COMMIT;
@@ -1056,7 +1056,108 @@ IF NOT EXISTS (
 )
 BEGIN
     INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261203144652_OneAcceptedClaimAndDurableEmail', N'10.0.15');
+    VALUES (N'20261203144652_OneAcceptedClaimAndDurableEmail', N'10.0.16');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223063100_ReviewFixes'
+)
+BEGIN
+    DROP INDEX [IX_Locations_NormalizedName_NormalizedArea] ON [Locations];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223063100_ReviewFixes'
+)
+BEGIN
+    ALTER TABLE [LostItems] ADD [HiddenPendingReview] bit NOT NULL DEFAULT CAST(0 AS bit);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223063100_ReviewFixes'
+)
+BEGIN
+    ALTER TABLE [FoundItems] ADD [HiddenPendingReview] bit NOT NULL DEFAULT CAST(0 AS bit);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223063100_ReviewFixes'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [SharedClaimantEmail] nvarchar(256) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223063100_ReviewFixes'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [SharedClaimantName] nvarchar(100) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223063100_ReviewFixes'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [SharedClaimantPhone] nvarchar(32) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223063100_ReviewFixes'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [SharedOwnerEmail] nvarchar(256) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223063100_ReviewFixes'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [SharedOwnerName] nvarchar(100) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223063100_ReviewFixes'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [SharedOwnerPhone] nvarchar(32) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223063100_ReviewFixes'
+)
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX [IX_Locations_NormalizedName_NormalizedArea] ON [Locations] ([NormalizedName], [NormalizedArea]) WHERE [IsCurated] = 1');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223063100_ReviewFixes'
+)
+BEGIN
+    UPDATE c SET c.Status = 4 FROM Claims c LEFT JOIN LostItems l ON l.Id = c.LostItemId LEFT JOIN FoundItems f ON f.Id = c.FoundItemId WHERE c.Status = 1 AND (l.IsDeleted = 1 OR f.IsDeleted = 1);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223063100_ReviewFixes'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261223063100_ReviewFixes', N'10.0.16');
 END;
 
 COMMIT;

@@ -62,16 +62,36 @@ public sealed class AdminService(
         if (adminId == userId) throw AppException.BadRequest("self_action", "You cannot deactivate your own account.");
         var user = await users.FindByIdAsync(userId.ToString());
         if (user is null || user.AccountState == AccountState.Deleted) throw AppException.NotFound("The user");
-        if (user.AccountState == AccountState.Deactivated) return;
-        user.AccountState = AccountState.Deactivated;
-        user.DeactivatedAt = clock.GetUtcNow().UtcDateTime;
-        user.DeactivationReason = reason.Trim();
-        await users.UpdateAsync(user);
-        await users.UpdateSecurityStampAsync(user); // invalidates outstanding access tokens
-        foreach (var t in await db.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null).ToListAsync(ct))
-            t.RevokedAt = clock.GetUtcNow().UtcDateTime;
-        audit.Record(adminId, "user.deactivated", "User", userId.ToString());
+        if (user.AccountState != AccountState.Deactivated)
+        {
+            user.AccountState = AccountState.Deactivated;
+            user.DeactivatedAt = clock.GetUtcNow().UtcDateTime;
+            user.DeactivationReason = reason.Trim();
+            await users.UpdateAsync(user);
+            await users.UpdateSecurityStampAsync(user); // invalidates outstanding access tokens
+            foreach (var t in await db.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null).ToListAsync(ct))
+                t.RevokedAt = clock.GetUtcNow().UtcDateTime;
+            audit.Record(adminId, "user.deactivated", "User", userId.ToString());
+        }
+
+        await RemoveContentAsync(adminId, userId, "Account deactivated", ct);
+    }
+
+    /// <summary>Takes down everything the user has live, without touching the account (it may be active or already deactivated).</summary>
+    public async Task RemoveUserContentAsync(Guid adminId, Guid userId, string reason, CancellationToken ct)
+    {
+        if (adminId == userId) throw AppException.BadRequest("self_action", "You cannot remove your own content this way.");
+        if (!await db.Users.AnyAsync(u => u.Id == userId && u.AccountState != AccountState.Deleted, ct)) throw AppException.NotFound("The user");
+        await RemoveContentAsync(adminId, userId, reason.Trim(), ct);
+    }
+
+    private async Task RemoveContentAsync(Guid adminId, Guid userId, string note, CancellationToken ct)
+    {
+        var removed = await lifecycle.RemoveAllByUserAsync(userId, adminId, note, ct);
+        audit.Record(adminId, "user.content_removed", "User", userId.ToString(), $"reports:{removed}");
         await db.SaveChangesAsync(ct);
+        jobs.Signal();
+        await notifications.FlushPushAsync(ct);
     }
 
     public async Task ReactivateUserAsync(Guid adminId, Guid userId, CancellationToken ct)
@@ -146,7 +166,10 @@ public sealed class AdminService(
     {
         var report = await lifecycle.FindAsync(type, id, ct: ct) ?? throw AppException.NotFound("The report");
         if (report.StatusCode != ReportStatusCode.Removed) throw AppException.Conflict("invalid_status", "Only a removed report can be restored.");
+        if (!await db.Users.AnyAsync(u => u.Id == report.UserId && u.AccountState == AccountState.Active, ct))
+            throw AppException.Conflict("owner_inactive", "The owner's account is not active. Reactivate it before restoring the report.");
         report.ModerationNote = null;
+        report.HiddenPendingReview = false;
         await lifecycle.ChangeStatusAsync(report, ReportStatusCode.Active, adminId, "Restored by moderator", ct);
         await notifications.AddAsync(report.UserId, NotificationType.ReportModerated, "A report was restored",
             $"\"{ReportLifecycleService.Truncate(report.Title)}\" was restored by a moderator and is visible again.",
@@ -245,7 +268,7 @@ public sealed class AdminService(
         loc.Latitude = req.Latitude;
         loc.Longitude = req.Longitude;
         loc.IsCurated = true;
-        if (await db.Locations.AnyAsync(l => l.Id != loc.Id && l.NormalizedName == loc.NormalizedName && l.NormalizedArea == loc.NormalizedArea, ct))
+        if (await db.Locations.AnyAsync(l => l.IsCurated && l.Id != loc.Id && l.NormalizedName == loc.NormalizedName && l.NormalizedArea == loc.NormalizedArea, ct))
             throw AppException.Conflict("duplicate_place", "A place with this name and area already exists.");
         await db.SaveChangesAsync(ct);
         audit.Record(adminId, id is null ? "place.created" : "place.updated", "Location", loc.Id.ToString());
@@ -287,6 +310,20 @@ public sealed class AdminService(
 
         if (req.Outcome == FlagReviewStatus.Upheld && req.RemoveReport)
             await RemoveReportAsync(adminId, flag.ItemType, flag.ItemId, req.Note, ct);
+        await ShowIfReviewedAsync(adminId, flag.ItemType, flag.ItemId, ct);
+    }
+
+    /// <summary>A report hidden by flags comes back once a moderator has reviewed all of them (unless it was removed).</summary>
+    private async Task ShowIfReviewedAsync(Guid adminId, ItemType type, int id, CancellationToken ct)
+    {
+        if (await lifecycle.FindAsync(type, id, ct: ct) is not { HiddenPendingReview: true } report) return;
+        if (await db.ReportFlags.AnyAsync(f => f.ReviewStatus == FlagReviewStatus.Pending &&
+                (type == ItemType.Lost ? f.LostItemId == id : f.FoundItemId == id), ct)) return;
+        report.HiddenPendingReview = false;
+        audit.Record(adminId, "report.unhidden", type.ToString(), id.ToString());
+        await jobs.EnqueueMatchAsync(type, id, ct);
+        await db.SaveChangesAsync(ct);
+        jobs.Signal();
     }
 
     // ---------- Activity, audit, jobs ----------

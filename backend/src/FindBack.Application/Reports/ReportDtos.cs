@@ -102,6 +102,11 @@ public sealed record ReportDetailDto
     /// <summary>For a non-owner: the caller's own claim on this report, if any.</summary>
     public int? MyClaimId { get; init; }
     public ClaimStatus? MyClaimStatus { get; init; }
+    /// <summary>For a non-owner: whether a (new) claim is allowed now, and if not yet, from when.</summary>
+    public bool CanClaim { get; init; }
+    public DateTime? ClaimRetryAt { get; init; }
+    /// <summary>Owner and moderators only: hidden from everyone else until its flags are reviewed.</summary>
+    public bool HiddenPendingReview { get; init; }
 }
 
 public sealed record StatusHistoryDto(ReportStatusCode? FromStatus, ReportStatusCode ToStatus, string? Note, DateTime ChangedAt, bool ChangedByOwner);

@@ -13,6 +13,7 @@ public sealed class ReportLifecycleService(
     IImageStorage storage,
     AuditService audit,
     NotificationService notifications,
+    JobQueue jobs,
     TimeProvider clock)
 {
     public async Task<ItemReport?> FindAsync(ItemType type, int id, bool includeDeleted = false, CancellationToken ct = default)
@@ -66,8 +67,7 @@ public sealed class ReportLifecycleService(
         foreach (var c in claims)
         {
             var wasAccepted = c.Status == ClaimStatus.Accepted;
-            c.Status = ClaimStatus.Cancelled;
-            c.RespondedAt = now;
+            c.Close(ClaimStatus.Cancelled, now);
             await notifications.AddAsync(c.ClaimantUserId, NotificationType.ReportStatusChanged,
                 "A report you responded to has closed",
                 wasAccepted
@@ -75,6 +75,55 @@ public sealed class ReportLifecycleService(
                     : $"The report \"{Truncate(report.Title)}\" is no longer open, so your pending claim was closed.",
                 $"claim-cancelled:{c.Id}", "Claim", c.Id.ToString(), ct);
         }
+    }
+
+    /// <summary>A report marked "claimed" goes back to active when its accepted claim ends, so it is matched and searchable as before.</summary>
+    public async Task ReopenIfNoAcceptedClaimAsync(ItemReport report, int endingClaimId, Guid? actor, CancellationToken ct)
+    {
+        if (report.IsDeleted || report.StatusCode != ReportStatusCode.Claimed) return;
+        var claims = report.ItemType == ItemType.Lost
+            ? db.Claims.Where(c => c.LostItemId == report.Id)
+            : db.Claims.Where(c => c.FoundItemId == report.Id);
+        if (await claims.AnyAsync(c => c.Status == ClaimStatus.Accepted && c.Id != endingClaimId, ct)) return;
+        await ChangeStatusAsync(report, ReportStatusCode.Active, actor, "Accepted claim ended", ct);
+        await jobs.EnqueueMatchAsync(report.ItemType, report.Id, ct);
+    }
+
+    /// <summary>Ends every open claim a person has made and reopens the reports whose accepted claim that was.</summary>
+    public async Task EndClaimsByAsync(Guid claimantId, ClaimStatus status, Guid? actor, CancellationToken ct)
+    {
+        var open = await db.Claims.Where(c => c.ClaimantUserId == claimantId &&
+            (c.Status == ClaimStatus.Pending || c.Status == ClaimStatus.Accepted)).ToListAsync(ct);
+        foreach (var c in open)
+        {
+            var wasAccepted = c.Status == ClaimStatus.Accepted;
+            c.Close(status, clock.GetUtcNow().UtcDateTime);
+            if (!wasAccepted || await FindAsync(c.ItemType, c.ItemId, ct: ct) is not { } report) continue;
+            await notifications.AddAsync(report.UserId, NotificationType.ReportStatusChanged, "An accepted claim has ended",
+                $"The claim you accepted on \"{Truncate(report.Title)}\" ended because that account is no longer active. Contact details are no longer shared.",
+                $"claim-ended:{c.Id}", "Claim", c.Id.ToString(), ct);
+            await ReopenIfNoAcceptedClaimAsync(report, c.Id, actor, ct);
+        }
+    }
+
+    /// <summary>
+    /// Takes down everything a person has live: open reports become "removed" (a moderator can restore them one by
+    /// one; the owner cannot) and open claims are cancelled. Returns the number of reports removed.
+    /// </summary>
+    public async Task<int> RemoveAllByUserAsync(Guid userId, Guid adminId, string note, CancellationToken ct)
+    {
+        var open = ReportStatuses.Open.Select(s => (int)s).ToArray();
+        var reports = new List<ItemReport>();
+        reports.AddRange(await db.LostItems.Where(r => r.UserId == userId && !r.IsDeleted && open.Contains(r.StatusId)).ToListAsync(ct));
+        reports.AddRange(await db.FoundItems.Where(r => r.UserId == userId && !r.IsDeleted && open.Contains(r.StatusId)).ToListAsync(ct));
+        foreach (var r in reports)
+        {
+            r.ModerationNote = note;
+            await ChangeStatusAsync(r, ReportStatusCode.Removed, adminId, "Removed by moderator", ct);
+        }
+
+        await EndClaimsByAsync(userId, ClaimStatus.Cancelled, adminId, ct);
+        return reports.Count;
     }
 
     /// <summary>
@@ -85,6 +134,9 @@ public sealed class ReportLifecycleService(
     {
         if (ReportStatuses.IsOpen(report.StatusCode))
             await ChangeStatusAsync(report, ReportStatusCode.Withdrawn, actor, reason, ct);
+        else
+            // A recovered report still has its accepted claim: deleting the report must stop the contact sharing too.
+            await CloseClaimsAsync(report, includeAccepted: true, ct);
 
         var now = clock.GetUtcNow().UtcDateTime;
         report.IsDeleted = true;
@@ -95,6 +147,7 @@ public sealed class ReportLifecycleService(
         report.UniqueIdentifierHash = report.UniqueIdentifierHint = null;
         report.UniqueIdentifierType = null;
         report.PlaceDetail = null;
+        await RemoveOwnPlaceAsync(report, ct);
         report.SearchTitle = report.SearchText = string.Empty;
         if (report is FoundItem f)
         {
@@ -105,6 +158,26 @@ public sealed class ReportLifecycleService(
 
         await DeleteImagesAsync(report, ct);
         audit.Record(actor, "report.deleted", report.ItemType.ToString(), report.Id.ToString(), reason);
+    }
+
+    /// <summary>A typed place belongs to its report (it may be a home address), so it goes with the report. Curated places stay.</summary>
+    private async Task RemoveOwnPlaceAsync(ItemReport report, CancellationToken ct)
+    {
+        if (report.LocationId is not { } locationId) return;
+        var place = await db.Locations.FirstOrDefaultAsync(l => l.Id == locationId && !l.IsCurated, ct);
+        if (place is null) return;
+        report.LocationId = null;
+        report.Location = null;
+        if (!await IsPlaceSharedAsync(place.Id, report, ct)) db.Locations.Remove(place);
+    }
+
+    /// <summary>Reports filed before typed places became private may still share one row.</summary>
+    public async Task<bool> IsPlaceSharedAsync(int locationId, ItemReport except, CancellationToken ct)
+    {
+        var lostId = except.ItemType == ItemType.Lost ? except.Id : 0;
+        var foundId = except.ItemType == ItemType.Found ? except.Id : 0;
+        return await db.LostItems.AnyAsync(r => r.LocationId == locationId && r.Id != lostId, ct) ||
+               await db.FoundItems.AnyAsync(r => r.LocationId == locationId && r.Id != foundId, ct);
     }
 
     public async Task DeleteImagesAsync(ItemReport report, CancellationToken ct)

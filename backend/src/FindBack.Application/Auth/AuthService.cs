@@ -47,7 +47,7 @@ public sealed class AuthService(
 
         if (user is null)
         {
-            // A FindBack account always has a confirmed email address: matches, claims and deletion notices go there.
+            // A FindBack account always has a confirmed email address: deletion notices go there, and it is what an accepted claim shares.
             if (string.IsNullOrWhiteSpace(identity.Email))
                 throw new AppException(403, "email_required", "Add your email address and confirm it, then continue.");
             if (!identity.EmailVerified)

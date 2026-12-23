@@ -33,6 +33,14 @@ public sealed class AdminController(AdminService admin, CatalogService catalog, 
         return NoContent();
     }
 
+    /// <summary>Removes all open reports and cancels all open claims of one user.</summary>
+    [HttpPost("users/{id:guid}/remove-content")]
+    public async Task<IActionResult> RemoveUserContent(Guid id, ReasonRequest req, CancellationToken ct)
+    {
+        await admin.RemoveUserContentAsync(user.UserId, id, req.Reason, ct);
+        return NoContent();
+    }
+
     [HttpPost("users/{id:guid}/reactivate")]
     public async Task<IActionResult> Reactivate(Guid id, CancellationToken ct)
     {

@@ -4,6 +4,7 @@ using FindBack.Application.Reports;
 using FindBack.Domain;
 using FindBack.Matching;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace FindBack.Application.Services;
 
@@ -16,13 +17,20 @@ public sealed record CreateFlagRequest
 }
 
 /// <summary>FR-16: users flag reports as inaccurate, offensive, fraudulent or containing unsafe images.</summary>
-public sealed class FlagService(IAppDbContext db, ReportLifecycleService lifecycle, AuditService audit, TimeProvider clock)
+public sealed class FlagService(
+    IAppDbContext db,
+    ReportLifecycleService lifecycle,
+    AuditService audit,
+    NotificationService notifications,
+    JobQueue jobs,
+    IOptions<AbuseOptions> abuse,
+    TimeProvider clock)
 {
     public async Task CreateAsync(Guid userId, CreateFlagRequest req, CancellationToken ct)
     {
         if (!Enum.IsDefined(req.Reason) || !Enum.IsDefined(req.ItemType)) throw AppException.Validation(nameof(req.Reason), "Choose a reason.");
         var report = await lifecycle.FindAsync(req.ItemType, req.ItemId, ct: ct);
-        if (report is null || (!ReportStatuses.IsOpen(report.StatusCode) && report.UserId != userId)) throw AppException.NotFound("The report");
+        if (report is null || (!report.IsPubliclyVisible && report.UserId != userId)) throw AppException.NotFound("The report");
         if (report.UserId == userId) throw AppException.BadRequest("own_report", "You cannot flag your own report.");
 
         var q = req.ItemType == ItemType.Lost ? db.ReportFlags.Where(f => f.LostItemId == req.ItemId) : db.ReportFlags.Where(f => f.FoundItemId == req.ItemId);
@@ -42,7 +50,28 @@ public sealed class FlagService(IAppDbContext db, ReportLifecycleService lifecyc
         db.ReportFlags.Add(flag);
         await db.SaveChangesAsync(ct);
         audit.Record(userId, "flag.created", "ReportFlag", flag.Id.ToString(), req.Reason.ToString());
+        await HideIfFlaggedOftenAsync(report, q, ct);
         await db.SaveChangesAsync(ct);
+        jobs.Signal();
+        await notifications.FlushPushAsync(ct);
+    }
+
+    /// <summary>Hides a report flagged by several people until a moderator decides. Reversible, so claims are left alone.</summary>
+    private async Task HideIfFlaggedOftenAsync(ItemReport report, IQueryable<ReportFlag> flags, CancellationToken ct)
+    {
+        if (report.HiddenPendingReview) return;
+        // Someone whose flag on this report was already dismissed does not count again.
+        var people = await flags.Where(f => f.ReviewStatus == FlagReviewStatus.Pending &&
+                !flags.Any(d => d.ReportedByUserId == f.ReportedByUserId && d.ReviewStatus == FlagReviewStatus.Dismissed))
+            .Select(f => f.ReportedByUserId).Distinct().CountAsync(ct);
+        if (people < abuse.Value.FlagsToHide) return;
+
+        report.HiddenPendingReview = true;
+        audit.Record(null, "report.auto_hidden", report.ItemType.ToString(), report.Id.ToString(), $"flags:{people}");
+        await notifications.AddAsync(report.UserId, NotificationType.ReportModerated, "A report is hidden while we review it",
+            $"Several people reported a problem with \"{ReportLifecycleService.Truncate(report.Title)}\". It is hidden from others until a moderator has looked at it.",
+            $"auto-hidden:{report.ItemType}:{report.Id}:{clock.GetUtcNow().UtcDateTime.Ticks}", report.ItemType.ToString(), report.Id.ToString(), ct);
+        await jobs.EnqueueMatchAsync(report.ItemType, report.Id, ct); // the matcher withdraws its suggestions
     }
 }
 

@@ -1,6 +1,7 @@
 using FindBack.Application.Admin;
 using FindBack.Application.Auth;
 using FindBack.Application.Claims;
+using FindBack.Application.Common;
 using FindBack.Application.Matches;
 using FindBack.Application.Reports;
 using FindBack.Application.Security;
@@ -14,6 +15,7 @@ public static class DependencyInjection
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<UserWriteLock>();
         services.AddSingleton<SecretHasher>();
         services.AddSingleton<IdentifierProtector>();
         services.AddSingleton<EmailTemplates>();

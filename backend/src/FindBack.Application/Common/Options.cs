@@ -40,6 +40,28 @@ public sealed class SecurityOptions
     public string CurrentConsentVersion { get; set; } = "2026-11-draft";
 }
 
+/// <summary>Limits that make the claim question hard to guess and mass posting unprofitable. Tune per deployment.</summary>
+public sealed class AbuseOptions
+{
+    public const string Section = "Abuse";
+    /// <summary>Claims one person may ever make on one report (the first one plus retries).</summary>
+    public int MaxClaimAttemptsPerReport { get; set; } = 2;
+    /// <summary>Wait after a rejection before the same person may claim the same report again.</summary>
+    public int ClaimRetryCooldownHours { get; set; } = 24;
+    public int MaxPendingClaimsPerUser { get; set; } = 5;
+    /// <summary>Days that contact details stay available after the report is marked recovered.</summary>
+    public int ContactSharingDaysAfterRecovery { get; set; } = 14;
+    public int MaxOpenReportsPerUser { get; set; } = 20;
+    /// <summary>Reports created per user in 24 hours, including ones deleted since.</summary>
+    public int MaxReportsPerDay { get; set; } = 10;
+    /// <summary>Word overlap (Jaccard, 0 to 1) from which two open reports of one user count as duplicates.</summary>
+    public double DuplicateSimilarity { get; set; } = 0.85;
+    /// <summary>Match alerts per report in 24 hours. Further matches are still listed on the desk.</summary>
+    public int MaxMatchAlertsPerReportPerDay { get; set; } = 5;
+    /// <summary>Different users whose pending flags hide a report until a moderator reviews it.</summary>
+    public int FlagsToHide { get; set; } = 3;
+}
+
 public sealed class ImageOptions
 {
     public const string Section = "Images";

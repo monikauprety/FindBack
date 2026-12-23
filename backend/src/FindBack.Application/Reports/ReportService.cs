@@ -1,3 +1,4 @@
+using FindBack.Application.Claims;
 using FindBack.Application.Common;
 using FindBack.Application.Images;
 using FindBack.Application.Security;
@@ -19,6 +20,8 @@ public sealed class ReportService(
     NotificationService notifications,
     IImageStorage storage,
     IOptions<ImageOptions> imageOptions,
+    IOptions<AbuseOptions> abuse,
+    UserWriteLock writeLock,
     TimeProvider clock)
 {
     // ---------- Create / update ----------
@@ -26,8 +29,10 @@ public sealed class ReportService(
     public async Task<ReportDetailDto> CreateLostAsync(Guid userId, LostReportInput input, CancellationToken ct)
     {
         ValidateEventDate(input.LostDate, nameof(input.LostDate));
+        using var _ = await writeLock.AcquireAsync(userId, ct);
         var report = new LostItem { UserId = userId, LostDate = input.LostDate };
         await ApplyCommonAsync(report, input, isNew: true, ct);
+        await EnsureNotSpamAsync(report, ct);
         db.LostItems.Add(report);
         return await FinishCreateAsync(report, userId, ct);
     }
@@ -35,9 +40,11 @@ public sealed class ReportService(
     public async Task<ReportDetailDto> CreateFoundAsync(Guid userId, FoundReportInput input, CancellationToken ct)
     {
         ValidateEventDate(input.FoundDate, nameof(input.FoundDate));
+        using var _ = await writeLock.AcquireAsync(userId, ct);
         var report = new FoundItem { UserId = userId, FoundDate = input.FoundDate };
         ApplyFound(report, input);
         await ApplyCommonAsync(report, input, isNew: true, ct);
+        await EnsureNotSpamAsync(report, ct);
         db.FoundItems.Add(report);
         return await FinishCreateAsync(report, userId, ct);
     }
@@ -59,6 +66,50 @@ public sealed class ReportService(
         ApplyFound(report, input);
         await ApplyCommonAsync(report, input, isNew: false, ct);
         return await FinishUpdateAsync(report, userId, ct);
+    }
+
+    /// <summary>Every report can alert other people, so one person can only have so many, and not the same one twice.</summary>
+    private async Task EnsureNotSpamAsync(ItemReport report, CancellationToken ct)
+    {
+        var o = abuse.Value;
+        var since = clock.GetUtcNow().UtcDateTime.AddDays(-1);
+        var today = await db.LostItems.CountAsync(r => r.UserId == report.UserId && r.CreatedAt >= since, ct) +
+                    await db.FoundItems.CountAsync(r => r.UserId == report.UserId && r.CreatedAt >= since, ct);
+        if (today >= o.MaxReportsPerDay)
+            throw AppException.Conflict("report_daily_limit", $"You can file {o.MaxReportsPerDay} reports in 24 hours. Please try again later.");
+        await EnsureBelowOpenLimitAsync(report.UserId, ct);
+
+        var open = ReportStatuses.Open.Select(s => (int)s).ToArray();
+        IQueryable<ItemReport> own = report.ItemType == ItemType.Lost ? db.LostItems : db.FoundItems;
+        var candidates = await own.AsNoTracking().Where(r => r.UserId == report.UserId && !r.IsDeleted && open.Contains(r.StatusId))
+            .Select(r => new { r.Id, r.SearchText, r.UniqueIdentifierHash }).ToListAsync(ct);
+        var words = Words(report.SearchText);
+        foreach (var c in candidates)
+        {
+            // Two different serial numbers are two different things, however alike the descriptions are.
+            if (c.UniqueIdentifierHash is not null && report.UniqueIdentifierHash is not null && c.UniqueIdentifierHash != report.UniqueIdentifierHash) continue;
+            if (Overlap(words, Words(c.SearchText)) >= o.DuplicateSimilarity)
+                throw AppException.Conflict("duplicate_report",
+                    $"You already have an open report that says almost the same (no. {c.Id}). Edit that one, or describe what makes this item different.");
+        }
+
+        static HashSet<string> Words(string text) => [.. text.Split(' ', StringSplitOptions.RemoveEmptyEntries)];
+
+        static double Overlap(HashSet<string> a, HashSet<string> b)
+        {
+            var shared = a.Count(b.Contains);
+            var all = a.Count + b.Count - shared;
+            return all == 0 ? 1 : (double)shared / all;
+        }
+    }
+
+    private async Task EnsureBelowOpenLimitAsync(Guid userId, CancellationToken ct)
+    {
+        var open = ReportStatuses.Open.Select(s => (int)s).ToArray();
+        var count = await db.LostItems.CountAsync(r => r.UserId == userId && !r.IsDeleted && open.Contains(r.StatusId), ct) +
+                    await db.FoundItems.CountAsync(r => r.UserId == userId && !r.IsDeleted && open.Contains(r.StatusId), ct);
+        if (count >= abuse.Value.MaxOpenReportsPerUser)
+            throw AppException.Conflict("report_open_limit", $"You can have {abuse.Value.MaxOpenReportsPerUser} open reports. Close one you no longer need first.");
     }
 
     private async Task<ReportDetailDto> FinishCreateAsync(ItemReport report, Guid userId, CancellationToken ct)
@@ -135,7 +186,7 @@ public sealed class ReportService(
             report.UniqueIdentifierHash = report.UniqueIdentifierHint = null;
         }
 
-        report.LocationId = await ResolvePlaceAsync(input.Place, ct);
+        await ApplyPlaceAsync(report, input.Place, ct);
         var now = clock.GetUtcNow().UtcDateTime;
         if (isNew)
         {
@@ -147,41 +198,68 @@ public sealed class ReportService(
         SearchFields.Apply(report);
     }
 
-    private async Task<int?> ResolvePlaceAsync(PlaceInput? place, CancellationToken ct)
+    /// <summary>
+    /// Curated places are shared. A typed place is stored for this report only: if reports shared it, the first
+    /// person to type a name would decide the coordinates for everyone after them.
+    /// </summary>
+    private async Task ApplyPlaceAsync(ItemReport report, PlaceInput? input, CancellationToken ct)
     {
-        if (place is null) return null; // location is optional (privacy: approximate or no place allowed)
-        if (place.LocationId is { } locId)
+        var current = report.LocationId is { } currentId ? await db.Locations.FirstOrDefaultAsync(l => l.Id == currentId, ct) : null;
+        // The row this report may edit or drop: typed for it, and not still shared with others from before.
+        var own = current is { IsCurated: false } && !await lifecycle.IsPlaceSharedAsync(current.Id, report, ct) ? current : null;
+
+        if (input?.LocationId is { } locId)
         {
-            if (!await db.Locations.AnyAsync(l => l.Id == locId, ct)) throw AppException.Validation("Place.LocationId", "Choose a valid place.");
-            return locId;
+            // Someone else's typed place is not a valid choice.
+            if (locId != report.LocationId && !await db.Locations.AnyAsync(l => l.Id == locId && l.IsCurated, ct))
+                throw AppException.Validation("Place.LocationId", "Choose a valid place.");
+            if (locId != report.LocationId) Use(await db.Locations.FirstAsync(l => l.Id == locId, ct));
+            return;
         }
 
-        if (string.IsNullOrWhiteSpace(place.Name) && string.IsNullOrWhiteSpace(place.AreaOrCity)) return null;
-        if (place.Latitude.HasValue != place.Longitude.HasValue)
+        // Location is optional (privacy: approximate or no place allowed).
+        if (input is null || (string.IsNullOrWhiteSpace(input.Name) && string.IsNullOrWhiteSpace(input.AreaOrCity)))
+        {
+            Use(null);
+            return;
+        }
+
+        if (input.Latitude.HasValue != input.Longitude.HasValue)
             throw AppException.Validation("Place", "Provide both latitude and longitude, or neither.");
 
-        var name = (place.Name ?? place.AreaOrCity)!.Trim();
-        var area = place.AreaOrCity?.Trim();
+        var name = (input.Name ?? input.AreaOrCity)!.Trim();
+        var area = input.AreaOrCity?.Trim();
         var nName = TextNormalizer.Normalize(name);
         var nArea = TextNormalizer.Normalize(area);
-        var existing = await db.Locations.FirstOrDefaultAsync(l => l.NormalizedName == nName && l.NormalizedArea == nArea, ct);
-        if (existing is not null) return existing.Id;
-
-        var loc = new Location
+        if (await db.Locations.FirstOrDefaultAsync(l => l.IsCurated && l.NormalizedName == nName && l.NormalizedArea == nArea, ct) is { } curated)
         {
-            Name = name,
-            NormalizedName = nName,
-            AreaOrCity = area,
-            NormalizedArea = nArea,
-            // Coordinates are rounded to ~100 m: enough for proximity scoring without recording a precise point.
-            Latitude = place.Latitude is { } lat ? Math.Round(lat, 3) : null,
-            Longitude = place.Longitude is { } lon ? Math.Round(lon, 3) : null,
-            IsCurated = false,
-            CreatedAt = clock.GetUtcNow().UtcDateTime
-        };
-        db.Locations.Add(loc);
-        await db.SaveChangesAsync(ct);
-        return loc.Id;
+            Use(curated);
+            return;
+        }
+
+        var place = own ?? new Location { CreatedAt = clock.GetUtcNow().UtcDateTime };
+        var sameName = place.NormalizedName == nName && place.NormalizedArea == nArea;
+        place.Name = name;
+        place.NormalizedName = nName;
+        place.AreaOrCity = area;
+        place.NormalizedArea = nArea;
+        // Coordinates are rounded to ~100 m: enough for proximity scoring without recording a precise point.
+        // An edit that keeps the place but sends no coordinates (the web form has none) keeps the ones on file.
+        if (input.Latitude is not null || !sameName)
+        {
+            place.Latitude = input.Latitude is { } lat ? Math.Round(lat, 3) : null;
+            place.Longitude = input.Longitude is { } lon ? Math.Round(lon, 3) : null;
+        }
+
+        Use(place);
+
+        void Use(Location? next)
+        {
+            if (next is not null && ReferenceEquals(next, own)) return;
+            report.LocationId = next is { Id: > 0 } ? next.Id : null;
+            report.Location = next;
+            if (own is not null) db.Locations.Remove(own);
+        }
     }
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
@@ -192,22 +270,25 @@ public sealed class ReportService(
     {
         var report = await lifecycle.FindAsync(type, id, ct: ct) ?? throw AppException.NotFound("The report");
         var isOwner = report.UserId == viewerId;
-        if (!isOwner && !viewerIsAdmin && !ReportStatuses.IsOpen(report.StatusCode)) throw AppException.NotFound("The report");
+        if (!isOwner && !viewerIsAdmin && !report.IsPubliclyVisible) throw AppException.NotFound("The report");
 
         var images = await ImagesQuery(type, id, includeRemoved: viewerIsAdmin)
             .OrderBy(i => i.UploadedAt)
             .Select(i => new ImageDto(i.Id, ImageUrl(i.Id), i.ContentType, i.SizeBytes, i.UploadedAt))
             .ToListAsync(ct);
 
-        Claim? myClaim = null;
+        List<Claim> myClaims = [];
         if (!isOwner)
         {
-            myClaim = await (type == ItemType.Lost
+            myClaims = await (type == ItemType.Lost
                     ? db.Claims.Where(c => c.LostItemId == id)
                     : db.Claims.Where(c => c.FoundItemId == id))
                 .Where(c => c.ClaimantUserId == viewerId)
-                .OrderByDescending(c => c.CreatedAt).FirstOrDefaultAsync(ct);
+                .AsNoTracking().OrderByDescending(c => c.CreatedAt).ToListAsync(ct);
         }
+
+        var myClaim = myClaims.FirstOrDefault();
+        var (eligibility, retryAt) = ClaimPolicy.Check(myClaims, abuse.Value, clock.GetUtcNow().UtcDateTime);
 
         var privileged = isOwner || viewerIsAdmin;
         var found = report as FoundItem;
@@ -243,7 +324,10 @@ public sealed class ReportService(
             ClosedAt = report.ClosedAt,
             ModerationNote = privileged ? report.ModerationNote : null,
             MyClaimId = myClaim?.Id,
-            MyClaimStatus = myClaim?.Status
+            MyClaimStatus = myClaim?.Status,
+            CanClaim = !isOwner && report.IsPubliclyVisible && eligibility == ClaimEligibility.Allowed,
+            ClaimRetryAt = retryAt,
+            HiddenPendingReview = privileged && report.HiddenPendingReview
         };
     }
 
@@ -305,10 +389,12 @@ public sealed class ReportService(
 
     public async Task<ReportDetailDto> ReactivateAsync(ItemType type, int id, Guid userId, CancellationToken ct)
     {
+        using var _ = await writeLock.AcquireAsync(userId, ct);
         var report = await lifecycle.FindAsync(type, id, ct: ct);
         if (report is null || report.UserId != userId) throw AppException.NotFound("The report");
         if (report.StatusCode != ReportStatusCode.Withdrawn)
             throw AppException.Conflict("invalid_status", "Only a withdrawn report can be reopened.");
+        await EnsureBelowOpenLimitAsync(userId, ct);
         await lifecycle.ChangeStatusAsync(report, ReportStatusCode.Active, userId, "Reopened by owner", ct);
         await jobs.EnqueueMatchAsync(type, id, ct);
         await db.SaveChangesAsync(ct);
@@ -412,7 +498,7 @@ public sealed class ReportService(
         var image = await db.ItemImages.AsNoTracking().FirstOrDefaultAsync(i => i.Id == imageId, ct) ?? throw AppException.NotFound("The image");
         if (image.IsRemoved && !viewerIsAdmin) throw AppException.NotFound("The image");
         var report = await lifecycle.FindAsync(image.ItemType, image.ItemId, ct: ct) ?? throw AppException.NotFound("The image");
-        if (report.UserId != viewerId && !viewerIsAdmin && !ReportStatuses.IsOpen(report.StatusCode)) throw AppException.NotFound("The image");
+        if (report.UserId != viewerId && !viewerIsAdmin && !report.IsPubliclyVisible) throw AppException.NotFound("The image");
         var stream = await storage.OpenReadAsync(image.StorageKey, ct) ?? throw AppException.NotFound("The image");
         return (stream, image.ContentType);
     }

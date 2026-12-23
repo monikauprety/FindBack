@@ -57,7 +57,8 @@ public class FindBackDbContext(DbContextOptions<FindBackDbContext> options)
             e.Property(l => l.NormalizedName).HasMaxLength(120).IsRequired();
             e.Property(l => l.AreaOrCity).HasMaxLength(120);
             e.Property(l => l.NormalizedArea).HasMaxLength(120).IsRequired();
-            e.HasIndex(l => new { l.NormalizedName, l.NormalizedArea }).IsUnique();
+            // Only curated places are shared between reports, so only they must be unique.
+            e.HasIndex(l => new { l.NormalizedName, l.NormalizedArea }).IsUnique().HasFilter("[IsCurated] = 1");
             e.HasIndex(l => l.IsCurated);
             e.ToTable(t => t.HasCheckConstraint("CK_Locations_Coordinates",
                 "(Latitude IS NULL AND Longitude IS NULL) OR (Latitude BETWEEN -90 AND 90 AND Longitude BETWEEN -180 AND 180)"));
@@ -118,6 +119,12 @@ public class FindBackDbContext(DbContextOptions<FindBackDbContext> options)
             e.Property(c => c.Message).HasMaxLength(1000).IsRequired();
             e.Property(c => c.VerificationAnswer).HasMaxLength(500);
             e.Property(c => c.ResponseNote).HasMaxLength(500);
+            e.Property(c => c.SharedOwnerName).HasMaxLength(100);
+            e.Property(c => c.SharedOwnerEmail).HasMaxLength(256);
+            e.Property(c => c.SharedOwnerPhone).HasMaxLength(32);
+            e.Property(c => c.SharedClaimantName).HasMaxLength(100);
+            e.Property(c => c.SharedClaimantEmail).HasMaxLength(256);
+            e.Property(c => c.SharedClaimantPhone).HasMaxLength(32);
             e.HasIndex(c => c.LostItemId);
             e.HasIndex(c => c.FoundItemId);
             // At most one accepted claim per report, enforced by the database even for simultaneous requests.
@@ -225,6 +232,7 @@ public class FindBackDbContext(DbContextOptions<FindBackDbContext> options)
     {
         e.ToTable(table);
         e.Ignore(r => r.StatusCode);
+        e.Ignore(r => r.IsPubliclyVisible);
         e.Ignore(r => r.ItemType);
         e.Ignore(r => r.EventDate);
         e.Property(r => r.Title).HasMaxLength(120).IsRequired();

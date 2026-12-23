@@ -17,7 +17,7 @@ namespace FindBack.Infrastructure.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -646,6 +646,30 @@ namespace FindBack.Infrastructure.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<string>("SharedClaimantEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("SharedClaimantName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("SharedClaimantPhone")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("SharedOwnerEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("SharedOwnerName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("SharedOwnerPhone")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
@@ -710,6 +734,9 @@ namespace FindBack.Infrastructure.Data.Migrations
 
                     b.Property<DateOnly>("FoundDate")
                         .HasColumnType("date");
+
+                    b.Property<bool>("HiddenPendingReview")
+                        .HasColumnType("bit");
 
                     b.Property<int>("HoldingArrangement")
                         .HasColumnType("int");
@@ -914,7 +941,8 @@ namespace FindBack.Infrastructure.Data.Migrations
                     b.HasIndex("IsCurated");
 
                     b.HasIndex("NormalizedName", "NormalizedArea")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[IsCurated] = 1");
 
                     b.ToTable("Locations", t =>
                         {
@@ -954,6 +982,9 @@ namespace FindBack.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
+
+                    b.Property<bool>("HiddenPendingReview")
+                        .HasColumnType("bit");
 
                     b.Property<string>("IdentifyingMarks")
                         .HasMaxLength(500)

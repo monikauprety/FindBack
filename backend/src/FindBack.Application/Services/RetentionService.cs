@@ -16,6 +16,7 @@ public sealed class RetentionService(
     ReportLifecycleService lifecycle,
     AccountDeletionService deletion,
     IOptions<RetentionOptions> options,
+    IOptions<AbuseOptions> abuse,
     TimeProvider clock,
     ILogger<RetentionService> logger)
 {
@@ -35,6 +36,16 @@ public sealed class RetentionService(
                 await lifecycle.ScrubAndDeleteAsync(r, null, "retention_period_elapsed", ct);
                 affected++;
             }
+        }
+
+        // Contact details copied at acceptance are not kept once the sharing period after recovery is over.
+        var sharingEnded = now.AddDays(-abuse.Value.ContactSharingDaysAfterRecovery);
+        foreach (var c in await db.Claims.Where(c => c.SharedOwnerName != null &&
+                     ((c.LostItem != null && c.LostItem.ClosedAt < sharingEnded) || (c.FoundItem != null && c.FoundItem.ClosedAt < sharingEnded)))
+                     .Take(1000).ToListAsync(ct))
+        {
+            c.EraseSharedContact();
+            affected++;
         }
 
         if (o.ReadNotificationRetentionDays is { } nDays and > 0)

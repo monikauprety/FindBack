@@ -99,7 +99,7 @@ public static class PublicPages
         $"<p>Use this page to request deletion of your <strong>{WebUtility.HtmlEncode(o.ProductName)}</strong> account and associated data without using the app. " +
         "You can also delete your account inside the app under <em>Profile → Delete account</em>.</p>" +
         "<h2>What is deleted</h2><ul>" +
-        "<li>Your name, email address, phone number and password.</li>" +
+        "<li>Your name, email address, phone number and sign-in link.</li>" +
         "<li>Your lost and found reports, their photos and any withheld verification details.</li>" +
         "<li>Your notifications, sessions and pending claims.</li></ul>" +
         "<h2>What may be kept</h2><ul>" +
@@ -118,11 +118,11 @@ public static class PublicPages
         "<h2>Who we are</h2><p>[OWNER: legal name of the operating organisation, address, contact email for privacy questions].</p>" +
         $"<h2>What {WebUtility.HtmlEncode(o.ProductName)} does</h2><p>The service lets registered users report lost and found items, search reports, receive suggested possible matches " +
         "and contact each other after a claim is accepted. It does not verify ownership and does not handle items.</p>" +
-        "<h2>Data we collect</h2><ul><li>Account: name, email address, phone number, password (stored only as a salted adaptive hash).</li>" +
+        "<h2>Data we collect</h2><ul><li>Account: name, email address, phone number. Passwords and sign-in are handled by Firebase Authentication (Google); the service never receives or stores your password.</li>" +
         "<li>Reports: item descriptions, category, dates, the place you type or choose, optional photos, optional unique identifier (stored only as a keyed hash).</li>" +
         "<li>Activity: claims, match responses, notifications, flags.</li><li>Technical: IP address in server logs and for rate limiting [OWNER: log retention period].</li></ul>" +
         "<p>The app does not collect device location automatically. Photos are uploaded only when you choose them; embedded photo metadata (such as GPS tags) is removed on upload.</p>" +
-        "<h2>How contact details are shared</h2><p>Contact details are never shown on listings. They are shared only between the two people involved after the reporter accepts a claim.</p>" +
+        "<h2>How contact details are shared</h2><p>Contact details are never shown on listings. They are shared only between the two people involved after the reporter accepts a claim. Sharing stops when the claim ends or the report is deleted, and a limited time after the item is marked as returned.</p>" +
         "<h2>Retention</h2><p>Closed reports are anonymised [OWNER: number] days after closure. Read notifications are removed after [OWNER: number] days. " +
         "Backups are kept for [OWNER: period]. Deleted data may persist in backups until they expire.</p>" +
         "<h2>Your choices</h2><p>You can edit or delete reports at any time and delete your account in the app or at <a href=\"/account-deletion\">/account-deletion</a>. " +

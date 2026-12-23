@@ -30,9 +30,9 @@ public sealed class AccountDeletionService(
         foreach (var r in await db.FoundItems.Where(r => r.UserId == userId && !r.IsDeleted).ToListAsync(ct))
             await lifecycle.ScrubAndDeleteAsync(r, actor, "account_deleted", ct);
 
+        await lifecycle.EndClaimsByAsync(userId, ClaimStatus.Withdrawn, actor, ct);
         foreach (var c in await db.Claims.Where(c => c.ClaimantUserId == userId).ToListAsync(ct))
         {
-            if (c.Status is ClaimStatus.Pending or ClaimStatus.Accepted) c.Status = ClaimStatus.Withdrawn;
             c.Message = "[removed]";
             c.VerificationAnswer = null;
             c.RespondedAt ??= now;

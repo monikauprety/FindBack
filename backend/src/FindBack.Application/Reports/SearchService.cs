@@ -112,7 +112,7 @@ public sealed class SearchService(IAppDbContext db)
 
     private static IQueryable<T> Filter<T>(IQueryable<T> q, int[] statusIds, int[]? categoryIds, int? locationId, string? area) where T : ItemReport
     {
-        q = q.Where(r => !r.IsDeleted && statusIds.Contains(r.StatusId));
+        q = q.Where(r => !r.IsDeleted && !r.HiddenPendingReview && statusIds.Contains(r.StatusId));
         if (categoryIds is not null) q = q.Where(r => categoryIds.Contains(r.CategoryId));
         if (locationId is not null) q = q.Where(r => r.LocationId == locationId);
         if (area is not null) q = q.Where(r => r.Location != null && (r.Location.NormalizedArea == area || r.Location.NormalizedName == area));
@@ -136,7 +136,7 @@ public sealed class SearchService(IAppDbContext db)
 
         if (lostIds.Count > 0)
         {
-            var rows = await db.LostItems.AsNoTracking().Where(r => lostIds.Contains(r.Id))
+            var rows = await db.LostItems.AsNoTracking().Where(r => lostIds.Contains(r.Id) && !r.HiddenPendingReview)
                 .Select(r => new
                 {
                     r.Id, r.Title, Cat = r.Category!.Name, r.CategoryId, Place = r.Location != null ? r.Location.Name : null,
@@ -150,7 +150,7 @@ public sealed class SearchService(IAppDbContext db)
 
         if (foundIds.Count > 0)
         {
-            var rows = await db.FoundItems.AsNoTracking().Where(r => foundIds.Contains(r.Id))
+            var rows = await db.FoundItems.AsNoTracking().Where(r => foundIds.Contains(r.Id) && !r.HiddenPendingReview)
                 .Select(r => new
                 {
                     r.Id, r.Title, Cat = r.Category!.Name, r.CategoryId, Place = r.Location != null ? r.Location.Name : null,
