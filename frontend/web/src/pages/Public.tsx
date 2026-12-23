@@ -120,17 +120,18 @@ export function HowItWorksPage() {
 
       <h2>Claims</h2>
       <p>
-        If a found report might be yours, submit a claim and describe something that is not in the listing: what is inside, a scratch,
-        an engraving. Finders are asked to keep one such detail private for exactly this purpose. The finder accepts or rejects. Only after
-        acceptance do the two of you see each other's name and chosen contact method.
+        If a found report might be yours, submit a claim and answer the finder's questions about things that are not in the listing: what is inside, a scratch,
+        an engraving. If you know the serial or document number, the finder learns only whether it matches. The finder accepts or rejects.
+        After acceptance you can write to each other here, and each sees only the contact details the other chose to share.
       </p>
 
       <h2>Handing over safely</h2>
       <ul>
         <li>Meet somewhere public, or leave the item at an official lost-property desk.</li>
-        <li>Never send money, gift cards or codes to get something back.</li>
+        <li>The person who receives the item shows a hand-over code on their claim page, and the other enters it. Show it only when you meet.</li>
+        <li>Never send money or gift cards to get something back.</li>
         <li>Never share passwords, PINs or full card numbers in a claim.</li>
-        <li>If a listing or a claim looks like a scam, use "Report a problem" on the listing.</li>
+        <li>If a listing or a claim looks like a scam, use "Report a problem" on the listing or "Report this claim" on the claim.</li>
       </ul>
 
       <h2>What FindBack does not do</h2>
@@ -146,7 +147,8 @@ export function PrivacyPage() {
       <h1>Privacy in short</h1>
       <ul>
         <li>We keep your name, email address and phone number to run your account. They are not shown on listings.</li>
-        <li>They are shared with one other person only when a claim between you is accepted.</li>
+        <li>When a claim between you and another person is accepted, they see your name and only the contact details you chose to share.</li>
+        <li>Only the two of you can read your messages. Moderators can read them if one of you reports the claim.</li>
         <li>Reports hold what you type and the photos you add. Location data inside photos is removed when they are uploaded.</li>
         <li>We do not track your location and we do not use advertising or analytics trackers.</li>
         <li>Serial, IMEI and document numbers are stored only in a form that cannot be turned back into the number.</li>

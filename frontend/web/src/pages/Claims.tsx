@@ -211,7 +211,7 @@ function ShowCode({ claimId }: { claimId: number }) {
   return (
     <div className="sheet stack">
       <h2>Hand-over code</h2>
-      <p className="small">Show this code when you meet and have the item in your hands. The other person enters it, which proves that the item went to the right person. Do not send it in advance.</p>
+      <p className="small">Meet, check that the item is yours, then show this code. The other person enters it and gives you the item, which proves that the item went to the right person. Do not send it in advance.</p>
       <FormAlert error={code.error} kept={false} />
       {code.data ? (
         <>
@@ -231,7 +231,7 @@ function EnterCode({ claimId, onDone }: { claimId: number; onDone: () => void })
   return (
     <form className="sheet stack" onSubmit={(e) => { e.preventDefault(); enter.mutate(); }}>
       <h2>Handing it over</h2>
-      <p className="small">When you meet, ask for the 6-digit code on their claim page and enter it here before you let go of the item. No code, no hand-over.</p>
+      <p className="small">When you meet, let them check the item, then ask for the 6-digit code on their claim page and enter it here before you let go of the item. No code, no hand-over.</p>
       <TextInput id="handover-code" label="Their code" inputMode="numeric" autoComplete="off" maxLength={6} className="mono code-input" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
       <FormAlert error={enter.error} />
       <div><Button type="submit" busy={enter.isPending} disabled={code.length !== 6}>Confirm the hand-over</Button></div>
