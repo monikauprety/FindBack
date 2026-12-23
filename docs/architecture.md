@@ -75,10 +75,10 @@ sequenceDiagram
 ```
 
 ### Claim and contact exchange
-1. A user submits `POST /api/claims` (message + optional answer to the finder's verification question). The report owner is notified.
-2. The owner compares the answer with their private withheld detail and accepts or rejects. Accepting moves the report to *Claimed*.
+1. A user submits `POST /api/claims` (message, and an answer if the finder set a question). `ClaimPolicy` allows two attempts per report, the second a day after a rejection. The report owner is notified.
+2. The owner compares the answer with their private withheld detail and sees how the claimant has claimed before, and accepts or rejects. Accepting copies both parties' contact details to the claim and moves the report to *Claimed*.
 3. Only then does `GET /api/claims/{id}/contact` return both parties' names and the contact method each chose, with a safety reminder. Every view is audited.
-4. After the handover, the owner marks the report *Recovered*. It leaves search and matching, and the claimant is notified.
+4. After the handover, the owner marks the report *Recovered*. It leaves search and matching, and the claimant is notified. Contact details stay available for 14 more days. They are erased at once if the claim ends or the report is deleted.
 
 ## Matching configuration
 

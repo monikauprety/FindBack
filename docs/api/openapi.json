@@ -76,12 +76,68 @@
         }
       }
     },
+    "/robots.txt": {
+      "get": {
+        "tags": [
+          "FindBack.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/ai.txt": {
+      "get": {
+        "tags": [
+          "FindBack.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/.well-known/tdmrep.json": {
+      "get": {
+        "tags": [
+          "FindBack.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/challenge": {
+      "get": {
+        "tags": [
+          "FindBack.Api"
+        ],
+        "summary": "Proof-of-work bot check for sign-up, sign-in and code forms (send the solution in X-FindBack-Proof).",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PowChallenge"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/matches": {
       "get": {
         "tags": [
           "Matches"
         ],
-        "summary": "All active candidate matches across the caller\u0027s reports.",
+        "summary": "All active candidate matches across the caller's reports.",
         "responses": {
           "200": {
             "description": "OK",
@@ -129,7 +185,7 @@
                 "$ref": "#/components/schemas/MatchResponseRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/MatchResponseRequest"
               }
@@ -168,7 +224,7 @@
                 "$ref": "#/components/schemas/CreateClaimRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CreateClaimRequest"
               }
@@ -193,7 +249,7 @@
         "tags": [
           "Claims"
         ],
-        "summary": "Claims the caller submitted and claims received on the caller\u0027s reports.",
+        "summary": "Claims the caller submitted and claims received on the caller's reports.",
         "responses": {
           "200": {
             "description": "OK",
@@ -271,7 +327,7 @@
                 "$ref": "#/components/schemas/ClaimDecisionRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ClaimDecisionRequest"
               }
@@ -322,7 +378,59 @@
                 "$ref": "#/components/schemas/ClaimDecisionRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/claims/{id}/release": {
+      "post": {
+        "tags": [
+          "Claims"
+        ],
+        "summary": "The reporter takes back an acceptance; contact details stop being shared and another claim can be accepted.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimDecisionRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimDecisionRequest"
+              }
+            },
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ClaimDecisionRequest"
               }
@@ -380,7 +488,7 @@
         "tags": [
           "Claims"
         ],
-        "summary": "Contact details of both parties \u2014 only for the two parties and only after acceptance.",
+        "summary": "Contact details of both parties — only for the two parties and only after acceptance.",
         "parameters": [
           {
             "name": "id",
@@ -533,7 +641,7 @@
                 "$ref": "#/components/schemas/CreateFlagRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CreateFlagRequest"
               }
@@ -673,7 +781,54 @@
                 "$ref": "#/components/schemas/ReasonRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/remove-content": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Removes all open reports and cancels all open claims of one user.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            },
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ReasonRequest"
               }
@@ -722,7 +877,7 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Deletes an account on the user\u0027s verified request received via support.",
+        "summary": "Deletes an account on the user's verified request received via support.",
         "parameters": [
           {
             "name": "id",
@@ -935,7 +1090,7 @@
                 "$ref": "#/components/schemas/ReasonRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ReasonRequest"
               }
@@ -1016,7 +1171,7 @@
                 "$ref": "#/components/schemas/ReasonRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ReasonRequest"
               }
@@ -1071,7 +1226,7 @@
                 "$ref": "#/components/schemas/CategoryUpsertRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CategoryUpsertRequest"
               }
@@ -1122,7 +1277,7 @@
                 "$ref": "#/components/schemas/CategoryUpsertRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CategoryUpsertRequest"
               }
@@ -1181,7 +1336,7 @@
                 "$ref": "#/components/schemas/LocationUpsertRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/LocationUpsertRequest"
               }
@@ -1232,7 +1387,7 @@
                 "$ref": "#/components/schemas/LocationUpsertRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/LocationUpsertRequest"
               }
@@ -1335,7 +1490,7 @@
                 "$ref": "#/components/schemas/FlagReviewRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/FlagReviewRequest"
               }
@@ -1541,7 +1696,7 @@
                 "$ref": "#/components/schemas/MatchingSettingsDto"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/MatchingSettingsDto"
               }
@@ -1568,7 +1723,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Current privacy-notice version that registration must accept.",
+        "summary": "Current privacy-notice version that a new account must accept.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1584,8 +1739,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Exchanges a Firebase ID token (from email/password, Google, Facebook or phone sign-in) for a FindBack session.",
-        "description": "The first sign-in of a new person answers 409 registration_required until the name, phone number and privacy consent are sent along with the token. 403 email_required or email_not_verified mean the Firebase user needs a confirmed email address first. Requires the X-FindBack-Proof bot check.",
+        "summary": "Exchanges a Firebase ID token (from email/password, Google, Facebook or phone sign-in) for a FindBack session.\r\nThe first sign-in of a new person answers 409 `registration_required` until the name, phone number and\r\nprivacy consent are sent along with the token. 403 `email_required` or `email_not_verified` mean the\r\nFirebase user needs a confirmed email address first.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1598,7 +1752,7 @@
                 "$ref": "#/components/schemas/FirebaseSignInRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/FirebaseSignInRequest"
               }
@@ -1625,6 +1779,7 @@
         "tags": [
           "Auth"
         ],
+        "summary": "Rotates the session. Native clients send the refresh token in the body; the web app relies on its HttpOnly cookie.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1637,7 +1792,7 @@
                 "$ref": "#/components/schemas/RefreshRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/RefreshRequest"
               }
@@ -1676,7 +1831,7 @@
                 "$ref": "#/components/schemas/LogoutRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/LogoutRequest"
               }
@@ -1728,7 +1883,7 @@
                 "$ref": "#/components/schemas/UpdateProfileRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/UpdateProfileRequest"
               }
@@ -1755,7 +1910,7 @@
         "tags": [
           "Account"
         ],
-        "summary": "Deletes the caller\u0027s account after re-entering the password.",
+        "summary": "Deletes the caller's account. Needs a Firebase ID token from a sign-in made in the last few minutes.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1768,7 +1923,7 @@
                 "$ref": "#/components/schemas/DeleteAccountRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/DeleteAccountRequest"
               }
@@ -1803,7 +1958,7 @@
                 "$ref": "#/components/schemas/LostReportInput"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/LostReportInput"
               }
@@ -1854,7 +2009,7 @@
                 "$ref": "#/components/schemas/LostReportInput"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/LostReportInput"
               }
@@ -1893,7 +2048,7 @@
                 "$ref": "#/components/schemas/FoundReportInput"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/FoundReportInput"
               }
@@ -1944,7 +2099,7 @@
                 "$ref": "#/components/schemas/FoundReportInput"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/FoundReportInput"
               }
@@ -1971,7 +2126,7 @@
         "tags": [
           "Reports"
         ],
-        "summary": "The caller\u0027s own reports with match/claim counts (report history and status management).",
+        "summary": "The caller's own reports with match/claim counts (report history and status management).",
         "parameters": [
           {
             "name": "type",
@@ -2149,7 +2304,7 @@
                 "$ref": "#/components/schemas/StatusChangeRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/StatusChangeRequest"
               }
@@ -2248,7 +2403,7 @@
                 "$ref": "#/components/schemas/StatusChangeRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/StatusChangeRequest"
               }
@@ -2275,7 +2430,7 @@
         "tags": [
           "Reports"
         ],
-        "summary": "Uploads one JPEG or PNG image (\u2264 5 MB). Metadata such as GPS tags is stripped.",
+        "summary": "Uploads one JPEG or PNG image (≤ 5 MB). Metadata such as GPS tags is stripped.",
         "parameters": [
           {
             "name": "type",
@@ -2374,7 +2529,7 @@
         "tags": [
           "Reports"
         ],
-        "summary": "FR-11: candidate matches for one of the caller\u0027s reports, best first.",
+        "summary": "FR-11: candidate matches for one of the caller's reports, best first.",
         "parameters": [
           {
             "name": "type",
@@ -2424,7 +2579,7 @@
         "tags": [
           "Reports"
         ],
-        "summary": "Claims received on one of the caller\u0027s reports.",
+        "summary": "Claims received on one of the caller's reports.",
         "parameters": [
           {
             "name": "type",
@@ -3067,6 +3222,61 @@
           }
         }
       },
+      "ClaimantHistoryDto": {
+        "required": [
+          "memberSince",
+          "claimsMade",
+          "claimsAccepted",
+          "claimsRejected",
+          "otherOpenClaims",
+          "earlierOnThisReport"
+        ],
+        "type": "object",
+        "properties": {
+          "memberSince": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "claimsMade": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "claimsAccepted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "claimsRejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "otherOpenClaims": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "earlierOnThisReport": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EarlierClaimDto"
+            }
+          }
+        }
+      },
       "ClaimDecisionRequest": {
         "type": "object",
         "properties": {
@@ -3173,6 +3383,16 @@
               "string"
             ],
             "format": "int32"
+          },
+          "claimantHistory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ClaimantHistoryDto"
+              }
+            ]
           }
         }
       },
@@ -3391,6 +3611,38 @@
           }
         }
       },
+      "EarlierClaimDto": {
+        "required": [
+          "id",
+          "status",
+          "verificationAnswer",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ClaimStatus"
+          },
+          "verificationAnswer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "EvidenceDto": {
         "required": [
           "code",
@@ -3406,7 +3658,7 @@
             "type": "string"
           },
           "contribution": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "number",
               "string"
@@ -3437,17 +3689,18 @@
           "phoneNumber": {
             "maxLength": 32,
             "minLength": 6,
+            "pattern": "^\\+?[0-9 ()\\-]{6,32}$",
             "type": [
               "null",
               "string"
-            ],
-            "pattern": "^\u002B?[0-9 ()-]{6,32}$"
+            ]
           },
           "acceptPrivacyNotice": {
             "type": "boolean"
           },
           "consentVersion": {
             "maxLength": 40,
+            "minLength": 0,
             "type": [
               "null",
               "string"
@@ -3779,7 +4032,7 @@
             ]
           },
           "latitude": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "null",
               "number",
@@ -3788,7 +4041,7 @@
             "format": "double"
           },
           "longitude": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "null",
               "number",
@@ -3823,7 +4076,7 @@
           "latitude": {
             "maximum": 90,
             "minimum": -90,
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "null",
               "number",
@@ -3834,7 +4087,7 @@
           "longitude": {
             "maximum": 180,
             "minimum": -180,
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "null",
               "number",
@@ -4020,7 +4273,7 @@
             "$ref": "#/components/schemas/ReportSummaryDto"
           },
           "score": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "number",
               "string"
@@ -4069,7 +4322,7 @@
           "textWeight": {
             "maximum": 1,
             "minimum": 0,
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "number",
               "string"
@@ -4079,7 +4332,7 @@
           "categoryWeight": {
             "maximum": 1,
             "minimum": 0,
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "number",
               "string"
@@ -4089,7 +4342,7 @@
           "locationWeight": {
             "maximum": 1,
             "minimum": 0,
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "number",
               "string"
@@ -4099,7 +4352,7 @@
           "attributeWeight": {
             "maximum": 1,
             "minimum": 0,
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "number",
               "string"
@@ -4109,7 +4362,7 @@
           "dateWeight": {
             "maximum": 1,
             "minimum": 0,
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "number",
               "string"
@@ -4119,7 +4372,7 @@
           "threshold": {
             "maximum": 1,
             "minimum": 0,
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "number",
               "string"
@@ -4149,7 +4402,7 @@
           "locationRadiusKm": {
             "maximum": 1000,
             "minimum": 0.01,
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "number",
               "string"
@@ -4159,7 +4412,7 @@
           "relatedCategoryScore": {
             "maximum": 1,
             "minimum": 0,
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "number",
               "string"
@@ -4726,7 +4979,7 @@
           "latitude": {
             "maximum": 90,
             "minimum": -90,
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "null",
               "number",
@@ -4737,13 +4990,45 @@
           "longitude": {
             "maximum": 180,
             "minimum": -180,
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "null",
               "number",
               "string"
             ],
             "format": "double"
+          }
+        }
+      },
+      "PowChallenge": {
+        "required": [
+          "algorithm",
+          "challenge",
+          "maxNumber",
+          "salt",
+          "signature"
+        ],
+        "type": "object",
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "maxNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "salt": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "string"
           }
         }
       },
@@ -4761,15 +5046,15 @@
         }
       },
       "RefreshRequest": {
-        "required": [
-          "refreshToken"
-        ],
         "type": "object",
         "properties": {
           "refreshToken": {
             "maxLength": 200,
             "minLength": 0,
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -4973,6 +5258,19 @@
                 "$ref": "#/components/schemas/ClaimStatus"
               }
             ]
+          },
+          "canClaim": {
+            "type": "boolean"
+          },
+          "claimRetryAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "hiddenPendingReview": {
+            "type": "boolean"
           }
         }
       },
@@ -5051,7 +5349,7 @@
             "format": "date-time"
           },
           "relevance": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
             "type": [
               "null",
               "number",
@@ -5279,7 +5577,7 @@
           "phoneNumber": {
             "maxLength": 32,
             "minLength": 6,
-            "pattern": "^\\\u002B?[0-9 ()\\-]{6,32}$",
+            "pattern": "^\\+?[0-9 ()\\-]{6,32}$",
             "type": "string"
           }
         }

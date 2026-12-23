@@ -4,14 +4,14 @@ No claim of compliance with any standard is made. This maps implemented controls
 
 | OWASP category | Controls |
 |---|---|
-| A01 Broken access control | Fallback policy: all endpoints authenticated unless explicitly anonymous; Admin policy on `/api/admin/*`; ownership checks in every service; 404 for other users' private resources; contact details only to the two parties of an accepted claim; images served only through an authorised endpoint with the same visibility as the report |
+| A01 Broken access control | Fallback policy: all endpoints authenticated unless explicitly anonymous; Admin policy on `/api/admin/*`; ownership checks in every service; 404 for other users' private resources; contact details only to the two parties of an accepted claim; sharing ends when the claim ends, the report is deleted, or 14 days after recovery; images served only through an authorised endpoint with the same visibility as the report |
 | A02 Cryptographic failures | HTTPS + HSTS outside Development; passwords are held by Firebase Authentication, never by FindBack; HMAC-SHA256 for identifiers, one-time codes and refresh tokens, with the key outside the DB; JWT HS256 with a ≥ 32-byte key from configuration |
 | A03 Injection | EF Core parameterised queries only; no raw SQL with user input; JSON API; server HTML pages encode all values |
 | A04 Insecure design | Privacy by default (no contact on listings, withheld details, no location); matcher can't be used as an oracle for withheld details; rate limits; single-use codes with attempt limits |
 | A05 Security misconfiguration | Security headers (CSP, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy); CORS limited to configured admin origins; Swagger only in Development; startup refuses `DEV-ONLY` keys outside Development; problem details hide stack traces |
-| A06 Vulnerable components | Current LTS/stable versions pinned (central package management, exact npm versions); `dotnet list package --vulnerable` and `npm audit` in the release checklist |
+| A06 Vulnerable components | Current LTS/stable versions pinned (central package management, exact npm versions); `dotnet list package --vulnerable` and `npm audit` run in CI on every push and fail it |
 | A07 Identification & authentication failures | Credentials, email confirmation, password reset, lockout and SMS abuse protection are Firebase Authentication's (see `firebase-auth.md`). The API accepts only Firebase ID tokens it has verified itself (RS256 against Google's keys, issuer and audience `find-back-app`, lifetime, subject, sign-in time); links accounts only by a Firebase-verified email; requires a sign-in under 5 minutes old to delete an account; keeps the proof-of-work check on the exchange; refresh rotation with reuse detection; logout-all and deactivation invalidate access tokens via the security stamp |
-| A08 Software & data integrity | Images validated by content and re-written without metadata; no deserialisation of untrusted types; signed release builds with owner-controlled keys |
+| A08 Software & data integrity | Images validated by content and re-written with only the parts needed to show the picture (nothing after the end-of-image marker); no deserialisation of untrusted types; signed release builds with owner-controlled keys |
 | A09 Logging & monitoring failures | Audit log for admin actions and key events; structured JSON logs without PII; failed jobs visible; health checks |
 | A10 SSRF | The server makes no outbound requests based on user input (SMTP host is configuration) |
 
@@ -30,9 +30,9 @@ Nothing above is committed. `appsettings.Development.json` contains clearly labe
 
 ## Open security items before launch
 
-- Add automated API tests and run them against SQL Server.
-- Run a dependency vulnerability scan and a basic DAST scan (for example OWASP ZAP baseline) against a staging deployment.
-- Decide on a WAF/reverse proxy and set `ReverseProxy:KnownProxies` so client IPs used for rate limiting are trustworthy.
+- Run the API tests against SQL Server as well (they use SQLite).
+- Run a basic DAST scan (for example OWASP ZAP baseline) against a staging deployment.
+- Decide on a WAF/reverse proxy and list it in `ReverseProxy:KnownProxies` or `KnownNetworks`. The API refuses to start with `ReverseProxy:Enabled=true` and no proxy listed, because anyone could then fake their address and bypass the per-IP limits.
 - Penetration test or security review appropriate to the operator's risk appetite.
 
 ## Browser clients
@@ -49,6 +49,11 @@ Goal: keep automated accounts, credential stuffing and bulk harvesting out, and 
 | **Honeypot fields** | Web forms (`X-FindBack-Hp`), API deletion page (`website` field) | A field people never see; form-filling bots often complete it. Requests with it filled are refused (API) or silently ignored (deletion page) | — |
 | **Form timing token** | `/account-deletion` (script-free page) | Signed render timestamp; submissions faster than `MinFormSeconds` or older than 2 h are ignored with the same response | `BotProtection:MinFormSeconds` |
 | **Rate limits** | API | Auth endpoints 10 / 5 min per IP; challenges 30 / 5 min per IP; search 60 / min per user (anti-harvesting); writes 60 / 10 min; uploads 30 / 10 min; global 300 / min | `RateLimits:*` |
+| **Report limits** | API (`ReportService`) | A near-duplicate of one's own open report is refused (word overlap ≥ 0.85, unless the serial numbers differ); 10 reports / 24 h and 20 open per user. Parallel requests of one user are handled one at a time, so a burst cannot slip through | `Abuse:DuplicateSimilarity`, `MaxReportsPerDay`, `MaxOpenReportsPerUser` |
+| **Claim limits** | API (`ClaimPolicy`) | The finder's question must be answered; two attempts per report, the second 24 h after a rejection; 5 open claims per user; the finder sees earlier attempts and answers | `Abuse:MaxClaimAttemptsPerReport`, `ClaimRetryCooldownHours`, `MaxPendingClaimsPerUser` |
+| **Alert limits** | API (`MatchingService`) | One match alert per report from the same account and 5 in total in 24 h; all matches stay listed. Agreeing serial numbers always alert | `Abuse:MaxMatchAlertsPerReportPerDay` |
+| **Automatic hiding** | API (`FlagService`) | A report flagged by 3 different people is hidden until a moderator has reviewed the flags. People whose flag was dismissed do not count again | `Abuse:FlagsToHide` |
+| **Take-down** | Admin console | Deactivating a user, or *Remove content*, removes their open reports and ends their claims | — |
 | **Account lockout** | Firebase Authentication | Firebase throttles repeated failed sign-ins (`auth/too-many-requests`) | Firebase console |
 | **Email verification** | API | Unverified accounts cannot sign in or post | — |
 | **Content behind sign-in** | API | Search, listings and photos require an account, so anonymous crawlers see nothing | — |

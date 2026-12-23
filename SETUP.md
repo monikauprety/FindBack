@@ -20,7 +20,7 @@ Contents:
 | Tool | Version | Needed for | Check with |
 |---|---|---|---|
 | Git | any recent | everything | `git --version` |
-| .NET SDK | **10.0.x** (LTS) | API, tests, evaluation tool | `dotnet --list-sdks` |
+| .NET SDK | **10.0.x** (LTS) | API, tests | `dotnet --list-sdks` |
 | Node.js | **22.12 or newer** (24 LTS recommended) | web app, admin console | `node --version` |
 | SQL Server | 2019 or newer, **one of**: LocalDB (Windows) or any local or remote SQL Server | API database | see section 3 |
 
@@ -72,7 +72,7 @@ Pick **one** option.
 3. In the `Development` environment (set by `Properties/launchSettings.json`) the API:
    - connects to `(localdb)\MSSQLLocalDB`, database `FindBack`;
    - applies migrations and seeds the synthetic demo data;
-   - writes every email to **`backend/src/FindBack.Api/App_Data/dev-outbox/`** as `.txt` files. Sign-in emails come from Firebase instead (see section 6).
+   - writes its own emails to **`backend/src/FindBack.Api/App_Data/dev-outbox/`** as `.txt` files. The only emails it sends itself are the account-deletion link and the "account deleted" notice; match and claim notices appear in the app, not by email. Sign-in emails come from Firebase (see section 6).
 4. The API is at `http://localhost:5080`; Swagger is at `http://localhost:5080/swagger`.
 
 ### Option B: .NET on your machine + any SQL Server
@@ -105,7 +105,7 @@ cd backend
 dotnet run --project src/FindBack.Api --launch-profile sqlite
 ```
 
-The schema and demo data are created on the first start, in `backend/src/FindBack.Api/App_Data/dev-sqlite/`. Delete that folder to start again.
+The schema and demo data are created on the first start, in `backend/src/FindBack.Api/App_Data/dev-sqlite/`. Delete that folder to start again. **Also delete it after pulling a change to the database model** (the API then reports `no such column`): SQLite databases are created from the model, not migrated.
 
 ### Check that the API is up
 
@@ -176,6 +176,9 @@ Every sign-in, sign-up and reset runs a short automatic bot check (proof-of-work
 ## 7. Running the tests
 
 ```bash
+# API (needs only the .NET SDK; each test uses its own temporary SQLite database)
+cd backend && dotnet test --solution FindBack.slnx
+
 # User web app
 cd frontend/web && npm run typecheck && npm test && npm run build
 
@@ -183,13 +186,13 @@ cd frontend/web && npm run typecheck && npm test && npm run build
 cd frontend/admin && npm run typecheck && npm test && npm run build
 ```
 
-The web tests cover the API client's error handling, the proof-of-work solver (`frontend/shared/pow.ts`), form and report helpers, and the match-board animation. The admin tests cover the matching-settings validation. There are no automated API tests; use Swagger at `http://localhost:5080/swagger` to try the endpoints.
+The web tests cover the API client's error handling, the proof-of-work solver (`frontend/shared/pow.ts`), form and report helpers, and the match-board animation. The admin tests cover the matching-settings validation. The API tests (`backend/tests/FindBack.Api.Tests`) send real HTTP requests through the whole API and cover contact sharing, claim retries, spam limits, deactivation, typed places, the admin policy, proxy settings, photo sanitising and that the migrations match the model. They run on SQLite, not SQL Server, and start signed in, because sign-in needs Firebase.
 
 ---
 
 ## 7a. Sending real email (optional)
 
-In Development the API **does not send email**: every message it sends itself (match, claim and deletion notices) is saved as a `.txt` file in `backend/src/FindBack.Api/App_Data/dev-outbox/`. Sign-in emails are sent by Firebase, not by the API.
+In Development the API **does not send email**: every message it sends itself (the account-deletion link and the "account deleted" notice) is saved as a `.txt` file in `backend/src/FindBack.Api/App_Data/dev-outbox/`. Sign-in emails are sent by Firebase, not by the API.
 
 To receive real emails while developing, give the API an SMTP account through **user secrets**. They are stored in your Windows profile, never in the repository. Example with a Gmail account (it needs 2-step verification and an **app password** from Google Account → Security → App passwords):
 
@@ -223,6 +226,9 @@ Configuration is ASP.NET Core standard: `appsettings.json` → `appsettings.{Env
 | `BotProtection:ProofOfWorkEnabled`, `MaxNumber` | Bot check on auth forms and its difficulty | on, 50000 |
 | `BotProtection:BlockedUserAgents` | AI crawlers / scrapers refused with 403 | built-in list |
 | `RateLimits:*` | Request limits per IP / user | see `appsettings.json` |
+| `Abuse:*` | Limits on claims, reports, alerts and flags. An office that files many found items needs higher `MaxReportsPerDay` and `MaxOpenReportsPerUser` | see `appsettings.json` |
+| `ReverseProxy:Enabled` | Read the client address from `X-Forwarded-For`. The API refuses to start if this is on and no proxy is listed; set it to `false` when clients connect directly | off (on elsewhere) |
+| `ReverseProxy:KnownProxies`, `ReverseProxy:KnownNetworks` | Exact addresses, or networks such as `10.0.0.0/24`, of your proxy. Only these may set the client address | — |
 | `Retention:ClosedReportRetentionDays` | Anonymise closed reports after N days (owner decision) | 365 |
 | `DevSeed:Enabled` | Synthetic demo data (Development only) | on |
 | `Seed:AdminEmail` | Creates the first administrator in any environment; linked when that person signs in with Firebase | — |
@@ -249,6 +255,7 @@ Never commit real secrets, `.env` files or production connection strings.
 | Web app keeps returning to the sign-in page after reload | The refresh cookie isn't being sent: open the app on `localhost` (same site as the API) and don't block cookies for localhost |
 | "The security check did not complete" | The bot check failed or expired (challenges last 5 minutes). Try again. If you call the API from scripts, solve `GET /api/challenge` first (see `docs/security.md`) |
 | API returns 403 "Automated access… is not permitted" | Your HTTP client's User-Agent is on the blocked list (e.g. `python-requests`). Use a normal client or adjust `BotProtection:BlockedUserAgents` locally |
+| API exits with `ReverseProxy__Enabled is true but no proxy is listed` | Set `ReverseProxy__KnownProxies__0` to your proxy's address, or `ReverseProxy__Enabled=false` if there is no proxy |
 | 429 Too Many Requests | A rate limit was hit; wait a minute. Locally you can raise `RateLimits:*` in user secrets |
 | Your own headless-browser script gets CORS errors | The API refuses `HeadlessChrome` and other automation user agents (403 without CORS headers). Use a normal desktop user agent |
-| No confirmation email after sign-up | Firebase sends it (from `noreply@find-back-app.firebaseapp.com`) to the real inbox: check spam and promotions, then press "Send the link again" on the confirm page, which shows any Firebase error. The API's own emails (match, claim, deletion notices) are in `backend/src/FindBack.Api/App_Data/dev-outbox/`; for real delivery see section 7a |
+| No confirmation email after sign-up | Firebase sends it (from `noreply@find-back-app.firebaseapp.com`) to the real inbox: check spam and promotions, then press "Send the link again" on the confirm page, which shows any Firebase error. The API's own emails (account deletion only) are in `backend/src/FindBack.Api/App_Data/dev-outbox/`; for real delivery see section 7a |

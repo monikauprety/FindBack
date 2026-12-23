@@ -42,7 +42,7 @@ Firebase owns the credentials. FindBack still owns the accounts, roles and sessi
 
 Rules the API enforces:
 
-- Every FindBack account has a **confirmed email address**, because matches, claims and deletion notices go by email.
+- Every FindBack account has a **confirmed email address**, because account-deletion notices go there and it is what an accepted claim shares.
 - A Firebase identity whose **verified** email matches an existing account is linked to it. This is how the seeded
   administrator, accounts from before Firebase, and the same person signing in another way all reach one account.
   An unverified email never links.

@@ -79,32 +79,34 @@ dotnet run --project src/FindBack.Api          # http://localhost:5080, Swagger 
 ```bash
 dotnet run --project src/FindBack.Api --launch-profile sqlite
 ```
-In Development the API applies migrations, seeds **synthetic** demo data, and writes its own emails (match and claim notices) to `backend/src/FindBack.Api/App_Data/dev-outbox/`.
+In Development the API applies migrations, seeds **synthetic** demo data, and writes its own emails to `backend/src/FindBack.Api/App_Data/dev-outbox/`. The only emails it sends itself are the account-deletion link and the "account deleted" notice; match and claim notices appear in the app, not by email.
 Sign-in goes through the Firebase project `find-back-app`, also locally (see `docs/firebase-auth.md`). To be an administrator locally, set your email as `Seed:AdminEmail` and sign in with it.
 
 ### User web app
 ```bash
-cd frontend/web && npm ci && npm run dev                 # http://localhost:5174
+cd frontend/web && cp .env.example .env.local && npm ci && npm run dev                 # http://localhost:5174
 ```
 
 ### Admin console
 ```bash
-cd frontend/admin && npm ci && npm run dev               # http://localhost:5173 (sign in with your Seed:AdminEmail account)
+cd frontend/admin && cp .env.example .env.local && npm ci && npm run dev               # http://localhost:5173 (sign in with your Seed:AdminEmail account)
 ```
 
 ## Tests
 ```bash
-cd frontend/web && npm test                                # 20 tests
+cd backend && dotnet test --solution FindBack.slnx         # 34 tests: the API on SQLite
+cd frontend/web && npm test                                # 21 tests
 cd frontend/admin && npm test                              # 6 tests
 ```
-What they cover: SETUP.md, section 7.
+What they cover: SETUP.md, section 7. GitHub Actions (`.github/workflows/ci.yml`) runs all of them, the type checks, the builds and the dependency audits on every push and pull request.
 
 ## Features
 - Accounts: sign-in with Firebase Authentication (email and password, Google, Facebook, phone), registration with consent, email confirmation and password reset by Firebase, rotating FindBack sessions, profile, account deletion.
 - Lost and found reports: category, description, structured details, optional unique number (stored only as a keyed hash), date, approximate place, photos with privacy guidance and metadata stripping, holding place and a private verification detail for found items; edit, withdraw, reopen, mark recovered, delete, status history.
 - Search: keyword relevance, type/category/place/date/status filters, sorting, paging.
 - Matching: blocking by category group and date window; TF-IDF text + edit distance, category, haversine/name location, date proximity, attribute agreement; renormalised weighted score; unique-identifier override; evidence shown instead of a bare score; background processing; admin-configurable weights and threshold.
-- Claims: claim with verification answer, accept/reject, contact exchange only after acceptance, safety reminders.
+- Claims: the finder's question must be answered; one retry after a rejection, a day later; the finder sees how the claimant has claimed before; contact exchange only after acceptance, ending when the claim ends, the report is deleted, or two weeks after the item is returned.
+- Spam control: near-duplicate reports refused, caps on reports and open claims, limited match alerts, reports hidden for review after three people flag them.
 - Notifications: in-app with unread count (push abstraction ready but disabled).
 - Moderation: flags, report removal/restore, unsafe-image removal, users, categories, places, statistics, audit log, background jobs.
 - Bot and AI-crawler protection: self-hosted proof-of-work check on sign-up/sign-in/reset forms, honeypots, rate limits, AI-crawler user-agent blocking, robots.txt / TDMRep / ai.txt opt-outs, `noai` robots headers. No third-party CAPTCHA or trackers.
