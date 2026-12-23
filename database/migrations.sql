@@ -1163,3 +1163,185 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [ReportReason] nvarchar(500) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    ALTER TABLE [OneTimeCodes] ADD [Subject] nvarchar(20) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    ALTER TABLE [FoundItems] ADD [Questions] nvarchar(max) NOT NULL DEFAULT N'[]';
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [Answers] nvarchar(max) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [ContactMethod] int NOT NULL DEFAULT 2;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [HandedOverAt] datetime2 NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [IdentifierCheck] int NOT NULL DEFAULT 0;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [IsFraudulent] bit NOT NULL DEFAULT CAST(0 AS bit);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [ModeratedAt] datetime2 NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [ModerationNote] nvarchar(500) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [ReportedAt] datetime2 NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    ALTER TABLE [Claims] ADD [ReportedByUserId] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    EXEC(N'UPDATE FoundItems SET Questions = N''["'' + STRING_ESCAPE(VerificationQuestion, ''json'') + N''"]'' WHERE VerificationQuestion IS NOT NULL');
+    EXEC(N'UPDATE c SET c.Answers = CASE WHEN c.VerificationAnswer IS NULL THEN N''[]'' ELSE
+        N''[{"Question":"'' + STRING_ESCAPE(ISNULL(f.VerificationQuestion, N''Something that is not in the listing''), ''json'') +
+        N''","Answer":"'' + STRING_ESCAPE(c.VerificationAnswer, ''json'') + N''","Matches":null}]'' END
+        FROM Claims c LEFT JOIN FoundItems f ON f.Id = c.FoundItemId');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    DECLARE @var1 nvarchar(max);
+    SELECT @var1 = QUOTENAME([d].[name])
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[FoundItems]') AND [c].[name] = N'VerificationQuestion');
+    IF @var1 IS NOT NULL EXEC(N'ALTER TABLE [FoundItems] DROP CONSTRAINT ' + @var1 + ';');
+    ALTER TABLE [FoundItems] DROP COLUMN [VerificationQuestion];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    DECLARE @var2 nvarchar(max);
+    SELECT @var2 = QUOTENAME([d].[name])
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[Claims]') AND [c].[name] = N'VerificationAnswer');
+    IF @var2 IS NOT NULL EXEC(N'ALTER TABLE [Claims] DROP CONSTRAINT ' + @var2 + ';');
+    ALTER TABLE [Claims] DROP COLUMN [VerificationAnswer];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    CREATE TABLE [ClaimMessages] (
+        [Id] bigint NOT NULL IDENTITY,
+        [ClaimId] int NOT NULL,
+        [SenderUserId] uniqueidentifier NOT NULL,
+        [Body] nvarchar(1000) NOT NULL,
+        [CreatedAt] datetime2 NOT NULL,
+        CONSTRAINT [PK_ClaimMessages] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_ClaimMessages_AspNetUsers_SenderUserId] FOREIGN KEY ([SenderUserId]) REFERENCES [AspNetUsers] ([Id]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_ClaimMessages_Claims_ClaimId] FOREIGN KEY ([ClaimId]) REFERENCES [Claims] ([Id]) ON DELETE CASCADE
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    CREATE INDEX [IX_ClaimMessages_ClaimId_CreatedAt] ON [ClaimMessages] ([ClaimId], [CreatedAt]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    CREATE INDEX [IX_ClaimMessages_SenderUserId] ON [ClaimMessages] ([SenderUserId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261223065933_ClaimVerification'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261223065933_ClaimVerification', N'10.0.16');
+END;
+
+COMMIT;
+GO
+

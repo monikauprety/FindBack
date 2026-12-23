@@ -515,6 +515,226 @@
         }
       }
     },
+    "/api/claims/{id}/messages": {
+      "get": {
+        "tags": [
+          "Claims"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClaimMessageDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Claims"
+        ],
+        "summary": "Writes to the other person of an accepted claim.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimMessageDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/claims/{id}/handover-code": {
+      "post": {
+        "tags": [
+          "Claims"
+        ],
+        "summary": "A new single-use code for the person who receives the item.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoverCodeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/claims/{id}/handover": {
+      "post": {
+        "tags": [
+          "Claims"
+        ],
+        "summary": "The person who hands the item over enters the receiver's code; the report closes as returned.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/claims/{id}/report": {
+      "post": {
+        "tags": [
+          "Claims"
+        ],
+        "summary": "Asks the moderators to look at this claim.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportClaimRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportClaimRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportClaimRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/notifications": {
       "get": {
         "tags": [
@@ -1409,6 +1629,182 @@
         }
       }
     },
+    "/api/admin/claims": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/ClaimStatus"
+            }
+          },
+          {
+            "name": "reportedOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "fraudulentOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "claimantId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "itemType",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/ItemType"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfAdminClaimDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/claims/{id}/messages": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "The conversation of a claim that was reported to the moderators. Each read is audited.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminClaimMessageDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/claims/{id}/review": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Marks a claim as fraudulent (which ends it) or clears it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimReviewRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimReviewRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
     "/api/admin/flags": {
       "get": {
         "tags": [
@@ -1886,6 +2282,46 @@
             "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/UpdateProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/phone/verify": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Marks the phone number that Firebase linked to the caller's sign-in as verified.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyPhoneRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyPhoneRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyPhoneRequest"
               }
             }
           },
@@ -2824,6 +3260,191 @@
       "AccountState": {
         "type": "integer"
       },
+      "AdminClaimDto": {
+        "required": [
+          "id",
+          "itemType",
+          "itemId",
+          "itemTitle",
+          "status",
+          "createdAt",
+          "claimantId",
+          "claimantName",
+          "claimantEmail",
+          "claimantState",
+          "claimantPhoneVerified",
+          "claimantSince",
+          "claimantClaims",
+          "claimantRejected",
+          "claimantFraudulent",
+          "reporterId",
+          "reporterName",
+          "message",
+          "answers",
+          "numberCheck",
+          "handedOverAt",
+          "reportedAt",
+          "reportedByClaimant",
+          "reportReason",
+          "moderatedAt",
+          "moderationNote",
+          "isFraudulent"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "itemType": {
+            "$ref": "#/components/schemas/ItemType"
+          },
+          "itemId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "itemTitle": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ClaimStatus"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "claimantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "claimantName": {
+            "type": "string"
+          },
+          "claimantEmail": {
+            "type": "string"
+          },
+          "claimantState": {
+            "$ref": "#/components/schemas/AccountState"
+          },
+          "claimantPhoneVerified": {
+            "type": "boolean"
+          },
+          "claimantSince": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "claimantClaims": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "claimantRejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "claimantFraudulent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "reporterId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reporterName": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClaimAnswerDto"
+            }
+          },
+          "numberCheck": {
+            "$ref": "#/components/schemas/IdentifierCheck"
+          },
+          "handedOverAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "reportedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "reportedByClaimant": {
+            "type": "boolean"
+          },
+          "reportReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "moderatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "moderationNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isFraudulent": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdminClaimMessageDto": {
+        "required": [
+          "fromClaimant",
+          "body",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "fromClaimant": {
+            "type": "boolean"
+          },
+          "body": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "AdminFlagDto": {
         "required": [
           "id",
@@ -3222,12 +3843,37 @@
           }
         }
       },
+      "ClaimAnswerDto": {
+        "required": [
+          "question",
+          "answer",
+          "matches"
+        ],
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "matches": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
       "ClaimantHistoryDto": {
         "required": [
           "memberSince",
+          "phoneVerified",
           "claimsMade",
           "claimsAccepted",
           "claimsRejected",
+          "claimsFraudulent",
+          "handoversConfirmed",
           "otherOpenClaims",
           "earlierOnThisReport"
         ],
@@ -3236,6 +3882,9 @@
           "memberSince": {
             "type": "string",
             "format": "date-time"
+          },
+          "phoneVerified": {
+            "type": "boolean"
           },
           "claimsMade": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -3254,6 +3903,22 @@
             "format": "int32"
           },
           "claimsRejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "claimsFraudulent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "handoversConfirmed": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -3280,6 +3945,18 @@
       "ClaimDecisionRequest": {
         "type": "object",
         "properties": {
+          "answerMatches": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": [
+                "null",
+                "boolean"
+              ]
+            }
+          },
           "note": {
             "maxLength": 500,
             "minLength": 0,
@@ -3298,14 +3975,15 @@
           "itemTitle",
           "status",
           "message",
-          "verificationAnswer",
-          "verificationQuestion",
+          "answers",
+          "numberCheck",
           "responseNote",
           "createdAt",
           "respondedAt",
           "iAmClaimant",
           "claimantFirstName",
-          "matchId"
+          "matchId",
+          "handedOverAt"
         ],
         "type": "object",
         "properties": {
@@ -3337,16 +4015,20 @@
           "message": {
             "type": "string"
           },
-          "verificationAnswer": {
-            "type": [
-              "null",
-              "string"
-            ]
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClaimAnswerDto"
+            }
           },
-          "verificationQuestion": {
-            "type": [
-              "null",
-              "string"
+          "numberCheck": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IdentifierCheck"
+              }
             ]
           },
           "responseNote": {
@@ -3384,6 +4066,13 @@
             ],
             "format": "int32"
           },
+          "handedOverAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
           "claimantHistory": {
             "oneOf": [
               {
@@ -3393,6 +4082,60 @@
                 "$ref": "#/components/schemas/ClaimantHistoryDto"
               }
             ]
+          },
+          "showsHandoverCode": {
+            "type": "boolean"
+          },
+          "entersHandoverCode": {
+            "type": "boolean"
+          },
+          "reportedByMe": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ClaimMessageDto": {
+        "required": [
+          "id",
+          "mine",
+          "body",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "body": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ClaimReviewRequest": {
+        "required": [
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "fraudulent": {
+            "type": "boolean"
+          },
+          "note": {
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
           }
         }
       },
@@ -3492,13 +4235,22 @@
             "minLength": 20,
             "type": "string"
           },
-          "verificationAnswer": {
-            "maxLength": 500,
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "number": {
+            "maxLength": 80,
             "minLength": 0,
             "type": [
               "null",
               "string"
             ]
+          },
+          "contactMethod": {
+            "$ref": "#/components/schemas/ContactMethod"
           }
         }
       },
@@ -3615,7 +4367,7 @@
         "required": [
           "id",
           "status",
-          "verificationAnswer",
+          "answers",
           "createdAt"
         ],
         "type": "object",
@@ -3631,11 +4383,11 @@
           "status": {
             "$ref": "#/components/schemas/ClaimStatus"
           },
-          "verificationAnswer": {
-            "type": [
-              "null",
-              "string"
-            ]
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClaimAnswerDto"
+            }
           },
           "createdAt": {
             "type": "string",
@@ -3763,13 +4515,11 @@
               "string"
             ]
           },
-          "verificationQuestion": {
-            "maxLength": 200,
-            "minLength": 0,
-            "type": [
-              "null",
-              "string"
-            ]
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "title": {
             "maxLength": 120,
@@ -3875,7 +4625,39 @@
           }
         }
       },
+      "HandoverCodeDto": {
+        "required": [
+          "code",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "HandoverRequest": {
+        "required": [
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "maxLength": 20,
+            "minLength": 0,
+            "type": "string"
+          }
+        }
+      },
       "HoldingArrangement": {
+        "type": "integer"
+      },
+      "IdentifierCheck": {
         "type": "integer"
       },
       "IdentifierInput": {
@@ -4584,6 +5366,58 @@
       "NotificationType": {
         "type": "integer"
       },
+      "PagedResultOfAdminClaimDto": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalCount"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminClaimDto"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalPages": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
       "PagedResultOfAdminFlagDto": {
         "required": [
           "items",
@@ -5058,6 +5892,19 @@
           }
         }
       },
+      "ReportClaimRequest": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "type": "string"
+          }
+        }
+      },
       "ReportDetailDto": {
         "required": [
           "type",
@@ -5195,11 +6042,14 @@
               "string"
             ]
           },
-          "verificationQuestion": {
-            "type": [
-              "null",
-              "string"
-            ]
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "asksForNumber": {
+            "type": "boolean"
           },
           "withheldDetails": {
             "type": [
@@ -5215,6 +6065,9 @@
             "items": {
               "$ref": "#/components/schemas/ImageDto"
             }
+          },
+          "photosHidden": {
+            "type": "boolean"
           },
           "isOwner": {
             "type": "boolean"
@@ -5362,6 +6215,19 @@
       "SearchSort": {
         "type": "integer"
       },
+      "SendMessageRequest": {
+        "required": [
+          "body"
+        ],
+        "type": "object",
+        "properties": {
+          "body": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        }
+      },
       "StatsDto": {
         "required": [
           "totalUsers",
@@ -5376,6 +6242,7 @@
           "confirmedMatches",
           "pendingClaims",
           "acceptedClaims",
+          "reportedClaims",
           "pendingFlags",
           "failedJobs",
           "pendingJobs",
@@ -5472,6 +6339,14 @@
             "format": "int32"
           },
           "acceptedClaims": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "reportedClaims": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -5588,6 +6463,7 @@
           "fullName",
           "email",
           "phoneNumber",
+          "phoneVerified",
           "emailVerified",
           "accountState",
           "roles",
@@ -5611,6 +6487,9 @@
               "string"
             ]
           },
+          "phoneVerified": {
+            "type": "boolean"
+          },
           "emailVerified": {
             "type": "boolean"
           },
@@ -5626,6 +6505,19 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "VerifyPhoneRequest": {
+        "required": [
+          "idToken"
+        ],
+        "type": "object",
+        "properties": {
+          "idToken": {
+            "maxLength": 4096,
+            "minLength": 20,
+            "type": "string"
           }
         }
       }
