@@ -141,7 +141,7 @@ public sealed class SearchService(IAppDbContext db)
                 {
                     r.Id, r.Title, Cat = r.Category!.Name, r.CategoryId, Place = r.Location != null ? r.Location.Name : null,
                     Area = r.Location != null ? r.Location.AreaOrCity : null, Date = r.LostDate, r.StatusId, r.CreatedAt,
-                    Thumb = db.ItemImages.Where(i => i.LostItemId == r.Id && !i.IsRemoved).OrderBy(i => i.UploadedAt).Select(i => (Guid?)i.Id).FirstOrDefault()
+                    Thumb = db.ItemImages.Where(i => i.LostItemId == r.Id && !i.IsRemoved && r.CategoryId != CategoryRules.DocumentsGroup && r.Category!.ParentId != CategoryRules.DocumentsGroup).OrderBy(i => i.UploadedAt).Select(i => (Guid?)i.Id).FirstOrDefault()
                 }).ToListAsync(ct);
             foreach (var r in rows)
                 result[(ItemType.Lost, r.Id)] = new ReportSummaryDto(ItemType.Lost, r.Id, r.Title, r.Cat, r.CategoryId, r.Place, r.Area, r.Date,
@@ -155,7 +155,7 @@ public sealed class SearchService(IAppDbContext db)
                 {
                     r.Id, r.Title, Cat = r.Category!.Name, r.CategoryId, Place = r.Location != null ? r.Location.Name : null,
                     Area = r.Location != null ? r.Location.AreaOrCity : null, Date = r.FoundDate, r.StatusId, r.CreatedAt,
-                    Thumb = db.ItemImages.Where(i => i.FoundItemId == r.Id && !i.IsRemoved).OrderBy(i => i.UploadedAt).Select(i => (Guid?)i.Id).FirstOrDefault()
+                    Thumb = db.ItemImages.Where(i => i.FoundItemId == r.Id && !i.IsRemoved && r.CategoryId != CategoryRules.DocumentsGroup && r.Category!.ParentId != CategoryRules.DocumentsGroup).OrderBy(i => i.UploadedAt).Select(i => (Guid?)i.Id).FirstOrDefault()
                 }).ToListAsync(ct);
             foreach (var r in rows)
                 result[(ItemType.Found, r.Id)] = new ReportSummaryDto(ItemType.Found, r.Id, r.Title, r.Cat, r.CategoryId, r.Place, r.Area, r.Date,

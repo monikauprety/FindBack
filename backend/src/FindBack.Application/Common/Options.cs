@@ -37,7 +37,7 @@ public sealed class SecurityOptions
     /// </summary>
     public int RefreshReuseGraceSeconds { get; set; } = 30;
     /// <summary>Version string of the registration privacy/purpose notice that users must accept.</summary>
-    public string CurrentConsentVersion { get; set; } = "2026-11-draft";
+    public string CurrentConsentVersion { get; set; } = "2026-12-draft";
 }
 
 /// <summary>Limits that make the claim question hard to guess and mass posting unprofitable. Tune per deployment.</summary>
@@ -60,6 +60,15 @@ public sealed class AbuseOptions
     public int MaxMatchAlertsPerReportPerDay { get; set; } = 5;
     /// <summary>Different users whose pending flags hide a report until a moderator reviews it.</summary>
     public int FlagsToHide { get; set; } = 3;
+    /// <summary>For this long a new account has the lower limits below. 0 switches them off.</summary>
+    public int ProbationHours { get; set; } = 24;
+    public int ProbationMaxReportsPerDay { get; set; } = 3;
+    public int ProbationMaxPendingClaims { get; set; } = 2;
+    /// <summary>Messages one person can send on one claim in 24 hours.</summary>
+    public int MaxMessagesPerClaimPerDay { get; set; } = 50;
+    public int HandoverCodeMinutes { get; set; } = 60;
+
+    public bool OnProbation(DateTime accountCreated, DateTime now) => now < accountCreated.AddHours(ProbationHours);
 }
 
 public sealed class ImageOptions

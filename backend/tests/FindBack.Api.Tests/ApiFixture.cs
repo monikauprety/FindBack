@@ -42,6 +42,7 @@ public sealed class ApiFixture : WebApplicationFactory<Program>
     private int _people;
 
     public TestClock Clock { get; } = new();
+    public FakeFirebase Firebase { get; } = new();
 
     public ApiFixture(params (string Key, string Value)[] settings)
     {
@@ -72,6 +73,8 @@ public sealed class ApiFixture : WebApplicationFactory<Program>
             s.RemoveAll<TimeProvider>();
             s.AddSingleton<TimeProvider>(Clock);
             s.AddSingleton<IStartupFilter, RemoteAddressFilter>();
+            s.RemoveAll<IFirebaseTokenVerifier>();
+            s.AddSingleton<IFirebaseTokenVerifier>(Firebase);
         });
     }
 
@@ -103,7 +106,7 @@ public sealed class ApiFixture : WebApplicationFactory<Program>
     }
 
     /// <summary>A signed-in person with a real access token. Sign-in itself needs Firebase, so it is skipped.</summary>
-    public async Task<Person> PersonAsync(string name, bool admin = false)
+    public async Task<Person> PersonAsync(string name, bool admin = false, bool newAccount = false, bool phoneVerified = true)
     {
         using var scope = Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -111,7 +114,8 @@ public sealed class ApiFixture : WebApplicationFactory<Program>
         var user = new ApplicationUser
         {
             Id = Guid.NewGuid(), UserName = email, Email = email, EmailConfirmed = true, FullName = $"{name} Tester",
-            PhoneNumber = $"+97798000000{++_people:00}", AccountState = AccountState.Active, CreatedAt = Clock.GetUtcNow().UtcDateTime
+            PhoneNumber = $"+97798000000{++_people:00}", PhoneNumberConfirmed = phoneVerified, AccountState = AccountState.Active,
+            CreatedAt = Clock.GetUtcNow().UtcDateTime.AddDays(newAccount ? 0 : -30)
         };
         Assert.True((await users.CreateAsync(user)).Succeeded);
         string[] roles = admin ? [Roles.User, Roles.Admin] : [Roles.User];
@@ -152,6 +156,22 @@ public sealed class ApiFixture : WebApplicationFactory<Program>
     }
 }
 
+/// <summary>Stands in for Google's token check: a test says which identity a token stands for.</summary>
+public sealed class FakeFirebase : IFirebaseTokenVerifier
+{
+    private readonly Dictionary<string, FirebaseIdentity> _known = [];
+
+    public string Token(FirebaseIdentity identity)
+    {
+        var token = "firebase-token-" + Guid.NewGuid();
+        _known[token] = identity;
+        return token;
+    }
+
+    public Task<FirebaseIdentity> VerifyAsync(string idToken, CancellationToken ct) =>
+        _known.TryGetValue(idToken, out var identity) ? Task.FromResult(identity) : throw AppException.Unauthorized("invalid_firebase_token", "Unknown token.");
+}
+
 public sealed record Person(Guid Id, string Name, string Email, string Phone, HttpClient Http)
 {
     public Task<HttpResponseMessage> PostAsync(string url, object? body = null) => Http.PostAsJsonAsync(url, body ?? new { });
@@ -169,18 +189,27 @@ public sealed record Person(Guid Id, string Name, string Email, string Phone, Ht
             title, description, categoryId, lostDate = Today, preferredContactMethod = "EmailOrPhone", place, uniqueIdentifier = identifier
         });
 
-    public Task<HttpResponseMessage> PostFoundAsync(string title, string description, string? question = null, object? place = null) =>
+    public Task<HttpResponseMessage> PostFoundAsync(string title, string description, string? question = null, object? place = null,
+        string[]? questions = null, object? identifier = null, int categoryId = 51) =>
         PostAsync("/api/reports/found", new
         {
-            title, description, categoryId = 51, foundDate = Today, preferredContactMethod = "EmailOrPhone", holdingArrangement = "WithFinder",
-            verificationQuestion = question, withheldDetails = question is null ? null : "Photo of a black dog inside", place
+            title, description, categoryId, foundDate = Today, uniqueIdentifier = identifier, preferredContactMethod = "EmailOrPhone", holdingArrangement = "WithFinder",
+            questions = questions ?? [question ?? "What is special about it?"], withheldDetails = "Photo of a black dog inside", place
         });
 
     public async Task<int> FoundWalletAsync(string? question = "What photo is inside the wallet?") =>
         await (await PostFoundAsync("Black leather wallet", "Black leather wallet found on a bench near the library.", question)).IdAsync();
 
-    public Task<HttpResponseMessage> ClaimAsync(int foundId, string? answer = "A photo of my mother") =>
-        PostAsync("/api/claims", new { itemType = "Found", itemId = foundId, message = "I believe this is the wallet I lost last week.", verificationAnswer = answer });
+    public Task<HttpResponseMessage> ClaimAsync(int foundId, string? answer = "A photo of my mother", string[]? answers = null, string? number = null, string share = "EmailOrPhone") =>
+        PostAsync("/api/claims", new
+        {
+            itemType = "Found", itemId = foundId, message = "I believe this is the wallet I lost last week.",
+            answers = answers ?? (answer is null ? [] : [answer]), number, contactMethod = share
+        });
+
+    /// <summary>Accepts a claim after marking each answer as matching.</summary>
+    public Task<HttpResponseMessage> AcceptAsync(int claim, int answers = 1) =>
+        PostAsync($"/api/claims/{claim}/accept", new { answerMatches = Enumerable.Repeat(true, answers) });
 
     private static string Today => DateTime.UtcNow.ToString("yyyy-MM-dd");
 }

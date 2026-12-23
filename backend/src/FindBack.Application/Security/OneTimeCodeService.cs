@@ -16,11 +16,11 @@ public sealed class OneTimeCodeService(IAppDbContext db, SecretHasher hasher, IO
     private readonly SecurityOptions _options = options.Value;
 
     /// <summary>Creates a new 6-digit code (or a long URL-safe token) and invalidates earlier unused ones.</summary>
-    public async Task<string> IssueAsync(Guid userId, OneTimeCodePurpose purpose, bool longToken = false, CancellationToken ct = default)
+    public async Task<string> IssueAsync(Guid userId, OneTimeCodePurpose purpose, bool longToken = false, string? subject = null, int? minutes = null, CancellationToken ct = default)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var previous = await db.OneTimeCodes
-            .Where(c => c.UserId == userId && c.Purpose == purpose && c.ConsumedAt == null)
+            .Where(c => c.UserId == userId && c.Purpose == purpose && c.Subject == subject && c.ConsumedAt == null)
             .ToListAsync(ct);
         foreach (var p in previous) p.ConsumedAt = now;
 
@@ -33,21 +33,22 @@ public sealed class OneTimeCodeService(IAppDbContext db, SecretHasher hasher, IO
             Id = Guid.NewGuid(),
             UserId = userId,
             Purpose = purpose,
+            Subject = subject,
             CodeHash = hasher.Hash("otc:" + purpose, code),
             CreatedAt = now,
-            ExpiresAt = now.AddMinutes(longToken ? 24 * 60 : _options.OneTimeCodeMinutes)
+            ExpiresAt = now.AddMinutes(minutes ?? (longToken ? 24 * 60 : _options.OneTimeCodeMinutes))
         });
         await db.SaveChangesAsync(ct);
         return code;
     }
 
     /// <summary>Verifies and consumes a code for a user. Returns false for wrong, expired, used or exhausted codes.</summary>
-    public async Task<bool> VerifyAsync(Guid userId, OneTimeCodePurpose purpose, string code, CancellationToken ct = default)
+    public async Task<bool> VerifyAsync(Guid userId, OneTimeCodePurpose purpose, string code, string? subject = null, CancellationToken ct = default)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var max = _options.OneTimeCodeMaxAttempts;
         var entry = await db.OneTimeCodes.AsNoTracking()
-            .Where(c => c.UserId == userId && c.Purpose == purpose && c.ConsumedAt == null)
+            .Where(c => c.UserId == userId && c.Purpose == purpose && c.Subject == subject && c.ConsumedAt == null)
             .OrderByDescending(c => c.CreatedAt)
             .Select(c => new { c.Id, c.CodeHash, c.ExpiresAt, c.FailedAttempts })
             .FirstOrDefaultAsync(ct);

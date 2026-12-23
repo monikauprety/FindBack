@@ -103,7 +103,7 @@ public sealed class AuthService(
             EmailConfirmed = true,
             FullName = fullName,
             PhoneNumber = phone,
-            PhoneNumberConfirmed = identity.PhoneNumber is not null && phone == identity.PhoneNumber,
+            PhoneNumberConfirmed = SameNumber(phone, identity.PhoneNumber),
             AccountState = AccountState.Active,
             CreatedAt = now,
             ConsentVersion = req.ConsentVersion!,
@@ -224,11 +224,39 @@ public sealed class AuthService(
     {
         var user = await RequireUserAsync(userId);
         user.FullName = req.FullName.Trim();
-        user.PhoneNumber = req.PhoneNumber.Trim();
+        // A changed number has to be verified again; a verified one is kept as Firebase wrote it.
+        if (!SameNumber(req.PhoneNumber, user.PhoneNumber))
+        {
+            user.PhoneNumber = req.PhoneNumber.Trim();
+            user.PhoneNumberConfirmed = false;
+        }
+
         var result = await users.UpdateAsync(user);
         if (!result.Succeeded) throw IdentityFailure(result, "profile");
         return await ProfileAsync(user);
     }
+
+    /// <summary>
+    /// Marks the caller's phone number as verified. Firebase sent the SMS code and linked the number to the Firebase
+    /// user; its ID token carries the number. Only that number can then be shared with another person.
+    /// </summary>
+    public async Task<UserProfileDto> VerifyPhoneAsync(Guid userId, VerifyPhoneRequest req, CancellationToken ct)
+    {
+        var user = await RequireUserAsync(userId);
+        var identity = await VerifyOwnIdentityAsync(user, req.IdToken, ct);
+        if (string.IsNullOrWhiteSpace(identity.PhoneNumber))
+            throw AppException.Validation(nameof(req.IdToken), "This sign-in has no confirmed phone number yet.");
+        user.PhoneNumber = identity.PhoneNumber;
+        user.PhoneNumberConfirmed = true;
+        var result = await users.UpdateAsync(user);
+        if (!result.Succeeded) throw IdentityFailure(result, "profile");
+        audit.Record(userId, "account.phone_verified", "User", userId.ToString());
+        await db.SaveChangesAsync(ct);
+        return await ProfileAsync(user);
+    }
+
+    private static bool SameNumber(string? a, string? b) =>
+        a is not null && b is not null && new string(a.Where(char.IsDigit).ToArray()) == new string(b.Where(char.IsDigit).ToArray());
 
     /// <summary>
     /// Deletes the caller's account. The client proves it is really the account holder by signing in to Firebase again
@@ -237,25 +265,32 @@ public sealed class AuthService(
     public async Task DeleteOwnAccountAsync(Guid userId, DeleteAccountRequest req, CancellationToken ct)
     {
         var user = await RequireUserAsync(userId);
-        FirebaseIdentity identity;
-        try
-        {
-            identity = await firebase.VerifyAsync(req.IdToken, ct);
-        }
-        catch (AppException e) when (e.StatusCode == 401)
-        {
-            // The FindBack session is fine; only the confirming sign-in is not. A 401 here would make clients end the session.
-            throw AppException.Validation(nameof(req.IdToken), "Your sign-in could not be confirmed. Sign in again and retry.");
-        }
-
-        var owner = await users.FindByLoginAsync(FirebaseProvider, identity.Uid);
-        if (owner?.Id != user.Id)
-            throw AppException.Validation(nameof(req.IdToken), "That sign-in belongs to a different account.");
+        var identity = await VerifyOwnIdentityAsync(user, req.IdToken, ct);
         var age = clock.GetUtcNow() - identity.AuthTime;
         if (age > TimeSpan.FromMinutes(Math.Max(1, firebaseOptions.Value.RecentSignInMinutes)))
             throw new AppException(403, "recent_sign_in_required", "For your safety, sign in again to confirm it is you, then delete the account.");
 
         await deletion.DeleteAccountAsync(user.Id, user.Id, "in_app", ct);
+    }
+
+    /// <summary>Checks a Firebase ID token and that it belongs to this account.</summary>
+    private async Task<FirebaseIdentity> VerifyOwnIdentityAsync(ApplicationUser user, string idToken, CancellationToken ct)
+    {
+        FirebaseIdentity identity;
+        try
+        {
+            identity = await firebase.VerifyAsync(idToken, ct);
+        }
+        catch (AppException e) when (e.StatusCode == 401)
+        {
+            // The FindBack session is fine; only the confirming sign-in is not. A 401 here would make clients end the session.
+            throw AppException.Validation("IdToken", "Your sign-in could not be confirmed. Sign in again and retry.");
+        }
+
+        var owner = await users.FindByLoginAsync(FirebaseProvider, identity.Uid);
+        if (owner?.Id != user.Id)
+            throw AppException.Validation("IdToken", "That sign-in belongs to a different account.");
+        return identity;
     }
 
     private async Task<AuthResult> IssueAsync(ApplicationUser user, CancellationToken ct, RefreshToken? replacing = null)
@@ -292,7 +327,7 @@ public sealed class AuthService(
     private async Task<UserProfileDto> ProfileAsync(ApplicationUser user) => ToProfile(user, (await users.GetRolesAsync(user)).ToList());
 
     private static UserProfileDto ToProfile(ApplicationUser u, IReadOnlyList<string> roles) =>
-        new(u.Id, u.FullName, u.Email!, u.PhoneNumber, u.EmailConfirmed, u.AccountState, roles, u.CreatedAt);
+        new(u.Id, u.FullName, u.Email!, u.PhoneNumber, u.PhoneNumberConfirmed, u.EmailConfirmed, u.AccountState, roles, u.CreatedAt);
 
     private static AppException IdentityFailure(IdentityResult result, string field) =>
         new(400, "validation_failed", "One or more fields are invalid.",

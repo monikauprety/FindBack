@@ -24,6 +24,8 @@ public sealed class ReportService(
     UserWriteLock writeLock,
     TimeProvider clock)
 {
+    public const int MaxQuestions = 3;
+
     // ---------- Create / update ----------
 
     public async Task<ReportDetailDto> CreateLostAsync(Guid userId, LostReportInput input, CancellationToken ct)
@@ -75,8 +77,13 @@ public sealed class ReportService(
         var since = clock.GetUtcNow().UtcDateTime.AddDays(-1);
         var today = await db.LostItems.CountAsync(r => r.UserId == report.UserId && r.CreatedAt >= since, ct) +
                     await db.FoundItems.CountAsync(r => r.UserId == report.UserId && r.CreatedAt >= since, ct);
-        if (today >= o.MaxReportsPerDay)
-            throw AppException.Conflict("report_daily_limit", $"You can file {o.MaxReportsPerDay} reports in 24 hours. Please try again later.");
+        var joined = await db.Users.Where(u => u.Id == report.UserId).Select(u => u.CreatedAt).FirstAsync(ct);
+        var isNew = o.OnProbation(joined, since.AddDays(1));
+        var limit = isNew ? Math.Min(o.ProbationMaxReportsPerDay, o.MaxReportsPerDay) : o.MaxReportsPerDay;
+        if (today >= limit)
+            throw AppException.Conflict("report_daily_limit", isNew
+                ? $"A new account can file {limit} reports in its first {o.ProbationHours} hours. Please try again later."
+                : $"You can file {limit} reports in 24 hours. Please try again later.");
         await EnsureBelowOpenLimitAsync(report.UserId, ct);
 
         var open = ReportStatuses.Open.Select(s => (int)s).ToArray();
@@ -147,7 +154,14 @@ public sealed class ReportService(
         report.HoldingArrangement = input.HoldingArrangement;
         report.HoldingLocation = Clean(input.HoldingLocation);
         report.WithheldDetails = Clean(input.WithheldDetails);
-        report.VerificationQuestion = Clean(input.VerificationQuestion);
+        var questions = input.Questions.Select(Clean).OfType<string>().ToList();
+        if (questions.Count is < 1 or > MaxQuestions)
+            throw AppException.Validation(nameof(input.Questions), $"Ask claimants one to {MaxQuestions} questions, so you can tell the real owner from someone guessing.");
+        if (questions.Any(q => q.Length is < 5 or > 200))
+            throw AppException.Validation(nameof(input.Questions), "Each question must be 5 to 200 characters long.");
+        if (questions.Distinct(StringComparer.OrdinalIgnoreCase).Count() < questions.Count)
+            throw AppException.Validation(nameof(input.Questions), "Ask each question only once.");
+        if (!report.Questions.SequenceEqual(questions)) report.Questions = questions;
     }
 
     private async Task ApplyCommonAsync(ItemReport report, ReportInputBase input, bool isNew, CancellationToken ct)
@@ -291,6 +305,7 @@ public sealed class ReportService(
         var (eligibility, retryAt) = ClaimPolicy.Check(myClaims, abuse.Value, clock.GetUtcNow().UtcDateTime);
 
         var privileged = isOwner || viewerIsAdmin;
+        var hidePhotos = !privileged && CategoryRules.HidesPhotos(report.Category!) && myClaim?.Status != ClaimStatus.Accepted;
         var found = report as FoundItem;
         return new ReportDetailDto
         {
@@ -314,10 +329,12 @@ public sealed class ReportService(
             PreferredContactMethod = privileged ? report.PreferredContactMethod : null,
             HoldingArrangement = found?.HoldingArrangement,
             HoldingLocation = found?.HoldingLocation,
-            VerificationQuestion = found?.VerificationQuestion,
+            Questions = found?.Questions ?? [],
+            AsksForNumber = found is not null && (CategoryRules.AsksForNumber(found.CategoryId) || found.UniqueIdentifierHash is not null),
             WithheldDetails = privileged ? found?.WithheldDetails : null,
             Status = report.StatusCode,
-            Images = images,
+            Images = hidePhotos ? [] : images,
+            PhotosHidden = hidePhotos && images.Count > 0,
             IsOwner = isOwner,
             CreatedAt = report.CreatedAt,
             UpdatedAt = report.UpdatedAt,
@@ -499,6 +516,10 @@ public sealed class ReportService(
         if (image.IsRemoved && !viewerIsAdmin) throw AppException.NotFound("The image");
         var report = await lifecycle.FindAsync(image.ItemType, image.ItemId, ct: ct) ?? throw AppException.NotFound("The image");
         if (report.UserId != viewerId && !viewerIsAdmin && !report.IsPubliclyVisible) throw AppException.NotFound("The image");
+        if (report.UserId != viewerId && !viewerIsAdmin && CategoryRules.HidesPhotos(report.Category!) &&
+            !await db.Claims.AnyAsync(c => c.ClaimantUserId == viewerId && c.Status == ClaimStatus.Accepted &&
+                (image.LostItemId != null ? c.LostItemId == image.LostItemId : c.FoundItemId == image.FoundItemId), ct))
+            throw AppException.NotFound("The image");
         var stream = await storage.OpenReadAsync(image.StorageKey, ct) ?? throw AppException.NotFound("The image");
         return (stream, image.ContentType);
     }

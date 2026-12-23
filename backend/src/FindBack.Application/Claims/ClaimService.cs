@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using FindBack.Application.Common;
 using FindBack.Application.Reports;
+using FindBack.Application.Security;
 using FindBack.Application.Services;
 using FindBack.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -15,24 +16,63 @@ public sealed record CreateClaimRequest
     public int? MatchId { get; init; }
     [Required, StringLength(1000, MinimumLength = 20, ErrorMessage = "Describe why you believe this is your item (at least 20 characters).")]
     public string Message { get; init; } = string.Empty;
-    [StringLength(500)] public string? VerificationAnswer { get; init; }
+    /// <summary>Answers to the finder's questions, in the same order.</summary>
+    public IReadOnlyList<string> Answers { get; init; } = [];
+    /// <summary>Serial, IMEI or document number, compared with the one on the found report and then forgotten.</summary>
+    [StringLength(80)] public string? Number { get; init; }
+    /// <summary>What to share with the reporter if the claim is accepted.</summary>
+    public ContactMethod ContactMethod { get; init; } = ContactMethod.InApp;
 }
 
 public sealed record ClaimDecisionRequest
 {
+    /// <summary>For each answer, whether it fits the item. Accepting needs a yes for every one.</summary>
+    public IReadOnlyList<bool?>? AnswerMatches { get; init; }
     [StringLength(500)] public string? Note { get; init; }
 }
 
 public sealed record ClaimDto(
-    int Id, ItemType ItemType, int ItemId, string ItemTitle, ClaimStatus Status, string Message, string? VerificationAnswer,
-    string? VerificationQuestion, string? ResponseNote, DateTime CreatedAt, DateTime? RespondedAt, bool IAmClaimant,
-    string? ClaimantFirstName, int? MatchId, ClaimantHistoryDto? ClaimantHistory = null);
+    int Id, ItemType ItemType, int ItemId, string ItemTitle, ClaimStatus Status, string Message,
+    IReadOnlyList<ClaimAnswerDto> Answers, IdentifierCheck? NumberCheck, string? ResponseNote, DateTime CreatedAt, DateTime? RespondedAt, bool IAmClaimant,
+    string? ClaimantFirstName, int? MatchId, DateTime? HandedOverAt)
+{
+    public ClaimantHistoryDto? ClaimantHistory { get; init; }
+    /// <summary>The caller receives the item, so they show the hand-over code.</summary>
+    public bool ShowsHandoverCode { get; init; }
+    /// <summary>The caller hands the item over, so they enter the code.</summary>
+    public bool EntersHandoverCode { get; init; }
+    /// <summary>The caller asked the moderators to look at this claim.</summary>
+    public bool ReportedByMe { get; init; }
+}
+
+/// <param name="Matches">The finder's judgement; always null for the claimant.</param>
+public sealed record ClaimAnswerDto(string Question, string Answer, bool? Matches);
+
+public sealed record HandoverCodeDto(string Code, DateTime ExpiresAt);
+
+public sealed record HandoverRequest
+{
+    [Required, StringLength(20)] public string Code { get; init; } = string.Empty;
+}
+
+public sealed record ReportClaimRequest
+{
+    [Required, StringLength(500, MinimumLength = 5)] public string Reason { get; init; } = string.Empty;
+}
+
+public sealed record SendMessageRequest
+{
+    [Required, StringLength(1000, MinimumLength = 1)] public string Body { get; init; } = string.Empty;
+}
+
+public sealed record ClaimMessageDto(long Id, bool Mine, string Body, DateTime CreatedAt);
 
 /// <summary>What the reporter sees about a claimant when deciding: how they have claimed before, here and elsewhere.</summary>
-public sealed record ClaimantHistoryDto(DateTime MemberSince, int ClaimsMade, int ClaimsAccepted, int ClaimsRejected, int OtherOpenClaims,
+public sealed record ClaimantHistoryDto(DateTime MemberSince, bool PhoneVerified, int ClaimsMade, int ClaimsAccepted, int ClaimsRejected,
+    int ClaimsFraudulent, int HandoversConfirmed, int OtherOpenClaims,
     IReadOnlyList<EarlierClaimDto> EarlierOnThisReport);
 
-public sealed record EarlierClaimDto(int Id, ClaimStatus Status, string? VerificationAnswer, DateTime CreatedAt);
+public sealed record EarlierClaimDto(int Id, ClaimStatus Status, IReadOnlyList<ClaimAnswerDto> Answers, DateTime CreatedAt);
 
 public sealed record ContactPartyDto(string Name, string? Email, string? Phone, ContactMethod PreferredContactMethod);
 
@@ -49,6 +89,8 @@ public sealed class ClaimService(
     AuditService audit,
     JobQueue jobs,
     UserWriteLock writeLock,
+    IdentifierProtector identifiers,
+    OneTimeCodeService codes,
     IOptions<AbuseOptions> abuse,
     TimeProvider clock)
 {
@@ -64,8 +106,13 @@ public sealed class ClaimService(
         if (!report.IsPubliclyVisible) throw AppException.NotFound("The report");
         if (report.UserId == userId) throw AppException.BadRequest("own_report", "You cannot submit a claim on your own report.");
 
-        if (report is FoundItem { VerificationQuestion: not null } && string.IsNullOrWhiteSpace(req.VerificationAnswer))
-            throw AppException.Validation(nameof(req.VerificationAnswer), "Answer the finder's question.");
+        if (!Enum.IsDefined(req.ContactMethod)) throw AppException.Validation(nameof(req.ContactMethod), "Choose what to share.");
+
+        var questions = (report as FoundItem)?.Questions ?? [];
+        if (req.Answers.Count != questions.Count && questions.Count > 0 || questions.Count > 0 && req.Answers.Any(string.IsNullOrWhiteSpace))
+            throw AppException.Validation(nameof(req.Answers), "Answer every question from the finder.");
+        if (req.Answers.Any(a => a?.Length > 500)) throw AppException.Validation(nameof(req.Answers), "Keep each answer under 500 characters.");
+        var numberCheck = CheckNumber(report, req.Number);
 
         var now = clock.GetUtcNow().UtcDateTime;
         var earlier = await ClaimsFor(req.ItemType, req.ItemId).AsNoTracking().Where(c => c.ClaimantUserId == userId).ToListAsync(ct);
@@ -80,7 +127,9 @@ public sealed class ClaimService(
                     $"Your last claim on this report was not accepted. You can try once more in about {Math.Ceiling((retryAt - now).TotalHours)} hours.");
         }
 
-        if (await db.Claims.CountAsync(c => c.ClaimantUserId == userId && c.Status == ClaimStatus.Pending, ct) >= abuse.Value.MaxPendingClaimsPerUser)
+        var joined = await db.Users.Where(u => u.Id == userId).Select(u => u.CreatedAt).FirstAsync(ct);
+        var limit = abuse.Value.OnProbation(joined, now) ? Math.Min(abuse.Value.ProbationMaxPendingClaims, abuse.Value.MaxPendingClaimsPerUser) : abuse.Value.MaxPendingClaimsPerUser;
+        if (await db.Claims.CountAsync(c => c.ClaimantUserId == userId && c.Status == ClaimStatus.Pending, ct) >= limit)
             throw AppException.Conflict("claim_limit", "You have too many claims waiting for an answer. Wait for a reply or withdraw one first.");
 
         if (req.MatchId is { } matchId)
@@ -97,7 +146,9 @@ public sealed class ClaimService(
             ClaimantUserId = userId,
             MatchId = req.MatchId,
             Message = req.Message.Trim(),
-            VerificationAnswer = string.IsNullOrWhiteSpace(req.VerificationAnswer) ? null : req.VerificationAnswer.Trim(),
+            Answers = questions.Select((q, i) => new ClaimAnswer { Question = q, Answer = req.Answers[i].Trim() }).ToList(),
+            IdentifierCheck = numberCheck,
+            ContactMethod = req.ContactMethod,
             Status = ClaimStatus.Pending,
             CreatedAt = now
         };
@@ -140,22 +191,36 @@ public sealed class ClaimService(
         {
             Claim = c,
             Title = c.LostItem != null ? c.LostItem.Title : c.FoundItem!.Title,
-            Question = c.FoundItem != null ? c.FoundItem.VerificationQuestion : null,
             ClaimantName = db.Users.Where(u => u.Id == c.ClaimantUserId).Select(u => u.FullName).FirstOrDefault()
         }).ToListAsync(ct);
 
         return rows.Select(r =>
         {
             var isClaimant = r.Claim.ClaimantUserId == viewerId;
-            return ToDto(r.Claim, r.Title, r.Question, isClaimant, isClaimant ? null : FirstName(r.ClaimantName));
+            return ToDto(r.Claim, r.Title, isClaimant, isClaimant ? null : FirstName(r.ClaimantName));
         }).ToList();
     }
 
     private static string? FirstName(string? fullName) => fullName?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
 
-    private static ClaimDto ToDto(Claim c, string title, string? question, bool isClaimant, string? firstName) =>
-        new(c.Id, c.ItemType, c.ItemId, title, c.Status, c.Message, c.VerificationAnswer, question, c.ResponseNote,
-            c.CreatedAt, c.RespondedAt, isClaimant, firstName, c.MatchId);
+    private static ClaimDto ToDto(Claim c, string title, bool isClaimant, string? firstName) =>
+        new(c.Id, c.ItemType, c.ItemId, title, c.Status, c.Message, Answers(c, isClaimant), isClaimant ? null : c.IdentifierCheck, c.ResponseNote,
+            c.CreatedAt, c.RespondedAt, isClaimant, firstName, c.MatchId, c.HandedOverAt);
+
+    private static List<ClaimAnswerDto> Answers(Claim c, bool forClaimant) =>
+        c.Answers.Select(a => new ClaimAnswerDto(a.Question, a.Answer, forClaimant ? null : a.Matches)).ToList();
+
+    /// <summary>Compares the claimant's number with the one on the found report by HMAC. Only the result is kept.</summary>
+    private IdentifierCheck CheckNumber(ItemReport report, string? number)
+    {
+        if (report is not FoundItem) return IdentifierCheck.NotAsked;
+        if (string.IsNullOrWhiteSpace(number))
+            return report.UniqueIdentifierHash is not null || CategoryRules.AsksForNumber(report.CategoryId) ? IdentifierCheck.NotGiven : IdentifierCheck.NotAsked;
+        if (IdentifierProtector.Validate(IdentifierType.Other, number) is { } error) throw AppException.Validation(nameof(CreateClaimRequest.Number), error);
+        if (report.UniqueIdentifierHash is null) return IdentifierCheck.NothingToCompare;
+        return SecretHasher.FixedTimeEquals(identifiers.Protect(IdentifierType.Other, number).Hash, report.UniqueIdentifierHash)
+            ? IdentifierCheck.Match : IdentifierCheck.NoMatch;
+    }
 
     public async Task<ClaimDto> GetAsync(int claimId, Guid userId, CancellationToken ct)
     {
@@ -166,8 +231,12 @@ public sealed class ClaimService(
         if (!isClaimant)
             firstName = FirstName(await db.Users.Where(u => u.Id == claim.ClaimantUserId).Select(u => u.FullName).FirstOrDefaultAsync(ct));
 
-        return ToDto(claim, report.Title, (report as FoundItem)?.VerificationQuestion, isClaimant, firstName) with
+        var handover = CanHandOver(claim, report);
+        return ToDto(claim, report.Title, isClaimant, firstName) with
         {
+            ShowsHandoverCode = handover && ReceiverOf(claim, report) == userId,
+            EntersHandoverCode = handover && ReceiverOf(claim, report) != userId,
+            ReportedByMe = claim.ReportedByUserId == userId,
             ClaimantHistory = isClaimant ? null : await HistoryAsync(claim, ct)
         };
     }
@@ -175,19 +244,27 @@ public sealed class ClaimService(
     private async Task<ClaimantHistoryDto> HistoryAsync(Claim claim, CancellationToken ct)
     {
         var others = await db.Claims.AsNoTracking().Where(c => c.ClaimantUserId == claim.ClaimantUserId && c.Id != claim.Id)
-            .Select(c => new { c.Id, c.LostItemId, c.FoundItemId, c.Status, c.VerificationAnswer, c.CreatedAt }).ToListAsync(ct);
-        var memberSince = await db.Users.Where(u => u.Id == claim.ClaimantUserId).Select(u => u.CreatedAt).FirstAsync(ct);
+            .ToListAsync(ct);
+        var person = await db.Users.AsNoTracking().FirstAsync(u => u.Id == claim.ClaimantUserId, ct);
         var here = others.Where(c => c.LostItemId == claim.LostItemId && c.FoundItemId == claim.FoundItemId).ToList();
-        return new ClaimantHistoryDto(memberSince, others.Count + 1,
+        return new ClaimantHistoryDto(person.CreatedAt, person.PhoneNumberConfirmed, others.Count + 1,
             others.Count(c => c.Status == ClaimStatus.Accepted),
             others.Count(c => c.Status == ClaimStatus.Rejected),
+            others.Count(c => c.IsFraudulent),
+            others.Count(c => c.HandedOverAt != null),
             others.Except(here).Count(c => c.Status is ClaimStatus.Pending or ClaimStatus.Accepted),
-            here.OrderByDescending(c => c.CreatedAt).Select(c => new EarlierClaimDto(c.Id, c.Status, c.VerificationAnswer, c.CreatedAt)).ToList());
+            here.OrderByDescending(c => c.CreatedAt).Select(c => new EarlierClaimDto(c.Id, c.Status, Answers(c, forClaimant: false), c.CreatedAt)).ToList());
     }
 
-    public async Task<ClaimDto> AcceptAsync(int claimId, Guid ownerId, string? note, CancellationToken ct)
+    public async Task<ClaimDto> AcceptAsync(int claimId, Guid ownerId, ClaimDecisionRequest req, CancellationToken ct)
     {
+        var note = req.Note;
         var (claim, report) = await LoadForOwnerDecisionAsync(claimId, ownerId, ct);
+        MarkAnswers(claim, req.AnswerMatches);
+        if (claim.Answers.Any(a => a.Matches is null))
+            throw AppException.Validation(nameof(req.AnswerMatches), "Say for each answer whether it matches the item.");
+        if (claim.Answers.Any(a => a.Matches == false))
+            throw AppException.Conflict("answers_do_not_match", "You marked an answer as not matching. Reject the claim, or change the mark if the answer is right after all.");
         // One accepted claim at a time: the reporter's contact details go to one person. If that person withdraws,
         // or the reporter releases them, another pending claim can be accepted.
         if (await ClaimsFor(claim.ItemType, claim.ItemId).AnyAsync(c => c.Status == ClaimStatus.Accepted && c.Id != claim.Id, ct))
@@ -202,14 +279,14 @@ public sealed class ClaimService(
         var now = clock.GetUtcNow().UtcDateTime;
         claim.Status = ClaimStatus.Accepted;
         (claim.SharedOwnerName, claim.SharedOwnerEmail, claim.SharedOwnerPhone) = ContactToShare(owner, report.PreferredContactMethod);
-        (claim.SharedClaimantName, claim.SharedClaimantEmail, claim.SharedClaimantPhone) = ContactToShare(claimant, ContactMethod.EmailOrPhone);
+        (claim.SharedClaimantName, claim.SharedClaimantEmail, claim.SharedClaimantPhone) = ContactToShare(claimant, claim.ContactMethod);
         claim.ResponseNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         claim.RespondedAt = now;
         if (report.StatusCode is ReportStatusCode.Active or ReportStatusCode.Matched)
             await lifecycle.ChangeStatusAsync(report, ReportStatusCode.Claimed, ownerId, "Claim accepted", ct);
 
         await notifications.AddAsync(claim.ClaimantUserId, NotificationType.ClaimAccepted, "Your claim was accepted",
-            $"The reporter of \"{ReportLifecycleService.Truncate(report.Title)}\" accepted your claim. You can now see each other's contact details.",
+            $"The reporter of \"{ReportLifecycleService.Truncate(report.Title)}\" accepted your claim. Open it to write to them and to get the code for the hand-over.",
             $"claim-accepted:{claim.Id}", "Claim", claim.Id.ToString(), ct);
         audit.Record(ownerId, "claim.accepted", "Claim", claim.Id.ToString());
         try
@@ -246,9 +323,11 @@ public sealed class ClaimService(
         return await GetAsync(claimId, ownerId, ct);
     }
 
-    public async Task<ClaimDto> RejectAsync(int claimId, Guid ownerId, string? note, CancellationToken ct)
+    public async Task<ClaimDto> RejectAsync(int claimId, Guid ownerId, ClaimDecisionRequest req, CancellationToken ct)
     {
+        var note = req.Note;
         var (claim, report) = await LoadForOwnerDecisionAsync(claimId, ownerId, ct);
+        MarkAnswers(claim, req.AnswerMatches);
         claim.Close(ClaimStatus.Rejected, clock.GetUtcNow().UtcDateTime);
         claim.ResponseNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         await notifications.AddAsync(claim.ClaimantUserId, NotificationType.ClaimRejected, "Your claim was not accepted",
@@ -289,12 +368,7 @@ public sealed class ClaimService(
     {
         var (claim, report) = await LoadAsync(claimId, ct);
         if (claim.ClaimantUserId != userId && report.UserId != userId) throw AppException.NotFound("The claim");
-        if (claim.Status != ClaimStatus.Accepted)
-            throw AppException.Forbidden("Contact details are shared only after the reporter accepts the claim.");
-
-        if (report.IsDeleted) throw AppException.Forbidden("The report was deleted, so contact details are no longer shared.");
-        if (report.ClosedAt is { } closed && clock.GetUtcNow().UtcDateTime >= closed.AddDays(abuse.Value.ContactSharingDaysAfterRecovery))
-            throw AppException.Forbidden("The item was marked as returned a while ago, so contact details are no longer shared.");
+        EnsureInContact(claim, report);
 
         var owner = (Name: claim.SharedOwnerName, Email: claim.SharedOwnerEmail, Phone: claim.SharedOwnerPhone);
         var claimant = (Name: claim.SharedClaimantName, Email: claim.SharedClaimantEmail, Phone: claim.SharedClaimantPhone);
@@ -302,7 +376,7 @@ public sealed class ClaimService(
         {
             // Accepted before contact details were copied at acceptance.
             owner = ContactToShare(await db.Users.AsNoTracking().FirstAsync(u => u.Id == report.UserId, ct), report.PreferredContactMethod);
-            claimant = ContactToShare(await db.Users.AsNoTracking().FirstAsync(u => u.Id == claim.ClaimantUserId, ct), ContactMethod.EmailOrPhone);
+            claimant = ContactToShare(await db.Users.AsNoTracking().FirstAsync(u => u.Id == claim.ClaimantUserId, ct), claim.ContactMethod);
         }
 
         audit.Record(userId, "claim.contact_viewed", "Claim", claim.Id.ToString());
@@ -310,13 +384,142 @@ public sealed class ClaimService(
         return new ContactExchangeDto(claim.Id, Party(owner), Party(claimant), OwnershipReminder);
 
         static ContactPartyDto Party((string? Name, string? Email, string? Phone) p) => new(p.Name!, p.Email, p.Phone,
-            p.Phone is null ? ContactMethod.Email : p.Email is null ? ContactMethod.Phone : ContactMethod.EmailOrPhone);
+            (p.Email, p.Phone) switch
+            {
+                (null, null) => ContactMethod.InApp,
+                (_, null) => ContactMethod.Email,
+                (null, _) => ContactMethod.Phone,
+                _ => ContactMethod.EmailOrPhone
+            });
+    }
+
+    private void EnsureInContact(Claim claim, ItemReport report)
+    {
+        if (claim.Status != ClaimStatus.Accepted)
+            throw AppException.Forbidden("You can be in contact only after the reporter accepts the claim.");
+        if (report.IsDeleted) throw AppException.Forbidden("The report was deleted, so you are no longer in contact.");
+        if (report.ClosedAt is { } closed && clock.GetUtcNow().UtcDateTime >= closed.AddDays(abuse.Value.ContactSharingDaysAfterRecovery))
+            throw AppException.Forbidden("The item was marked as returned a while ago, so you are no longer in contact.");
+    }
+
+    private static void MarkAnswers(Claim claim, IReadOnlyList<bool?>? marks)
+    {
+        if (marks is null) return;
+        if (marks.Count != claim.Answers.Count) throw AppException.Validation(nameof(ClaimDecisionRequest.AnswerMatches), "Mark each answer once.");
+        for (var i = 0; i < marks.Count; i++) claim.Answers[i].Matches = marks[i];
+    }
+
+    // ---------- Messages ----------
+
+    /// <summary>The conversation, for the two people of the claim. It stays readable after the claim ends, until the clean-up removes it.</summary>
+    public async Task<IReadOnlyList<ClaimMessageDto>> MessagesAsync(int claimId, Guid userId, CancellationToken ct)
+    {
+        var (claim, report) = await LoadAsync(claimId, ct);
+        if ((claim.ClaimantUserId != userId && report.UserId != userId) || report.IsDeleted) throw AppException.NotFound("The claim");
+        var latest = await db.ClaimMessages.AsNoTracking().Where(m => m.ClaimId == claimId).OrderByDescending(m => m.Id).Take(200)
+            .Select(m => new ClaimMessageDto(m.Id, m.SenderUserId == userId, m.Body, m.CreatedAt)).ToListAsync(ct);
+        latest.Reverse();
+        return latest;
+    }
+
+    public async Task<ClaimMessageDto> SendMessageAsync(int claimId, Guid userId, string body, CancellationToken ct)
+    {
+        using var _ = await writeLock.AcquireAsync(userId, ct);
+        var (claim, report) = await LoadAsync(claimId, ct);
+        if (claim.ClaimantUserId != userId && report.UserId != userId) throw AppException.NotFound("The claim");
+        EnsureInContact(claim, report);
+        if (string.IsNullOrWhiteSpace(body)) throw AppException.Validation(nameof(SendMessageRequest.Body), "Write a message.");
+        var now = clock.GetUtcNow().UtcDateTime;
+        var since = now.AddDays(-1);
+        if (await db.ClaimMessages.CountAsync(m => m.ClaimId == claimId && m.SenderUserId == userId && m.CreatedAt >= since, ct) >= abuse.Value.MaxMessagesPerClaimPerDay)
+            throw AppException.Conflict("message_limit", "You have sent a lot of messages here today. Please try again tomorrow.");
+
+        var message = new ClaimMessage { ClaimId = claimId, SenderUserId = userId, Body = body.Trim(), CreatedAt = now };
+        db.ClaimMessages.Add(message);
+        // One notice per hour and direction, without the text.
+        await notifications.AddAsync(claim.ClaimantUserId == userId ? report.UserId : claim.ClaimantUserId, NotificationType.ClaimMessage,
+            "New message", $"You have a new message about \"{ReportLifecycleService.Truncate(report.Title)}\".",
+            $"claim-message:{claimId}:{now:yyyyMMddHH}", "Claim", claimId.ToString(), ct);
+        await db.SaveChangesAsync(ct);
+        await notifications.FlushPushAsync(ct);
+        return new ClaimMessageDto(message.Id, true, message.Body, message.CreatedAt);
+    }
+
+    // ---------- Hand-over ----------
+
+    /// <summary>The person who gets the item: the claimant on a found report, the reporter on a lost report.</summary>
+    private static Guid ReceiverOf(Claim claim, ItemReport report) => claim.ItemType == ItemType.Found ? claim.ClaimantUserId : report.UserId;
+
+    private static bool CanHandOver(Claim claim, ItemReport report) =>
+        claim.Status == ClaimStatus.Accepted && claim.HandedOverAt is null && !report.IsDeleted && ReportStatuses.IsOpen(report.StatusCode);
+
+    /// <summary>
+    /// Creates a single-use code for the receiver to show when they meet. It proves to the giver that the person in
+    /// front of them is the one whose claim was accepted. A new code replaces the previous one.
+    /// </summary>
+    public async Task<HandoverCodeDto> CreateHandoverCodeAsync(int claimId, Guid userId, CancellationToken ct)
+    {
+        var (claim, report) = await LoadHandoverAsync(claimId, userId, ct);
+        if (ReceiverOf(claim, report) != userId) throw AppException.Forbidden("Only the person who receives the item gets a code.");
+        var minutes = abuse.Value.HandoverCodeMinutes;
+        var code = await codes.IssueAsync(userId, OneTimeCodePurpose.Handover, subject: claimId.ToString(), minutes: minutes, ct: ct);
+        return new HandoverCodeDto(code, clock.GetUtcNow().UtcDateTime.AddMinutes(minutes));
+    }
+
+    /// <summary>The giver enters the receiver's code, which closes the report as returned to the accepted claimant.</summary>
+    public async Task<ClaimDto> ConfirmHandoverAsync(int claimId, Guid userId, string code, CancellationToken ct)
+    {
+        var (claim, report) = await LoadHandoverAsync(claimId, userId, ct);
+        var receiver = ReceiverOf(claim, report);
+        if (receiver == userId) throw AppException.Forbidden("The person who hands the item over enters the code.");
+        if (!await codes.VerifyAsync(receiver, OneTimeCodePurpose.Handover, code, claimId.ToString(), ct))
+        {
+            audit.Record(userId, "claim.handover_code_wrong", "Claim", claimId.ToString());
+            await db.SaveChangesAsync(ct);
+            throw AppException.Validation(nameof(code), "That code is wrong or has expired. Ask them to show a new one, and do not hand the item over without it.");
+        }
+
+        claim.HandedOverAt = clock.GetUtcNow().UtcDateTime;
+        await lifecycle.ChangeStatusAsync(report, ReportStatusCode.Recovered, userId, "Returned to the verified claimant (hand-over code)", ct);
+        await notifications.AddAsync(receiver, NotificationType.ReportStatusChanged, "Hand-over confirmed",
+            $"The hand-over of \"{ReportLifecycleService.Truncate(report.Title)}\" was confirmed with your code, and the report is closed.",
+            $"handover:{claimId}", "Claim", claimId.ToString(), ct);
+        audit.Record(userId, "claim.handover_confirmed", "Claim", claimId.ToString());
+        await db.SaveChangesAsync(ct);
+        await notifications.FlushPushAsync(ct);
+        return await GetAsync(claimId, userId, ct);
+    }
+
+    private async Task<(Claim, ItemReport)> LoadHandoverAsync(int claimId, Guid userId, CancellationToken ct)
+    {
+        var (claim, report) = await LoadAsync(claimId, ct);
+        if (claim.ClaimantUserId != userId && report.UserId != userId) throw AppException.NotFound("The claim");
+        if (!CanHandOver(claim, report)) throw AppException.Conflict("no_handover", "A hand-over needs an accepted claim on an open report.");
+        return (claim, report);
+    }
+
+    // ---------- Asking the moderators ----------
+
+    /// <summary>Either of the two people can ask the moderators to look at a claim. They can then also read its messages.</summary>
+    public async Task<ClaimDto> ReportAsync(int claimId, Guid userId, string reason, CancellationToken ct)
+    {
+        var (claim, report) = await LoadAsync(claimId, ct);
+        if (claim.ClaimantUserId != userId && report.UserId != userId) throw AppException.NotFound("The claim");
+        if (claim.ReportedAt is not null) throw AppException.Conflict("already_reported", "The moderators have already been asked to look at this claim.");
+        claim.ReportedAt = clock.GetUtcNow().UtcDateTime;
+        claim.ReportedByUserId = userId;
+        claim.ReportReason = reason.Trim();
+        claim.ModeratedAt = null;
+        audit.Record(userId, "claim.reported", "Claim", claimId.ToString());
+        await db.SaveChangesAsync(ct);
+        return await GetAsync(claimId, userId, ct);
     }
 
     private static (string? Name, string? Email, string? Phone) ContactToShare(ApplicationUser u, ContactMethod method) => (
         u.FullName,
         method is ContactMethod.Email or ContactMethod.EmailOrPhone ? u.Email : null,
-        method is ContactMethod.Phone or ContactMethod.EmailOrPhone ? u.PhoneNumber : null);
+        // An unverified number may be someone else's.
+        u.PhoneNumberConfirmed && (method is ContactMethod.Phone or ContactMethod.EmailOrPhone) ? u.PhoneNumber : null);
 
     private IQueryable<Claim> ClaimsFor(ItemType type, int id) =>
         type == ItemType.Lost ? db.Claims.Where(c => c.LostItemId == id) : db.Claims.Where(c => c.FoundItemId == id);

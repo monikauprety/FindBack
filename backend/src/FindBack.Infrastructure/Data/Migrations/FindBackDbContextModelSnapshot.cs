@@ -622,11 +622,23 @@ namespace FindBack.Infrastructure.Data.Migrations
                     b.Property<Guid>("ClaimantUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("ContactMethod")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<int?>("FoundItemId")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("HandedOverAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("IdentifierCheck")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsFraudulent")
+                        .HasColumnType("bit");
 
                     b.Property<int?>("LostItemId")
                         .HasColumnType("int");
@@ -638,6 +650,23 @@ namespace FindBack.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("ModeratedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ModerationNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ReportReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("ReportedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ReportedByUserId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime?>("RespondedAt")
                         .HasColumnType("datetime2");
@@ -673,10 +702,6 @@ namespace FindBack.Infrastructure.Data.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
-                    b.Property<string>("VerificationAnswer")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
                     b.HasKey("Id");
 
                     b.HasIndex("FoundItemId");
@@ -697,6 +722,37 @@ namespace FindBack.Infrastructure.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_Claims_OneParent", "(LostItemId IS NOT NULL AND FoundItemId IS NULL) OR (LostItemId IS NULL AND FoundItemId IS NOT NULL)");
                         });
+                });
+
+            modelBuilder.Entity("FindBack.Domain.ClaimMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("ClaimId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("SenderUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderUserId");
+
+                    b.HasIndex("ClaimId", "CreatedAt");
+
+                    b.ToTable("ClaimMessages");
                 });
 
             modelBuilder.Entity("FindBack.Domain.FoundItem", b =>
@@ -774,6 +830,10 @@ namespace FindBack.Infrastructure.Data.Migrations
                     b.Property<int>("PreferredContactMethod")
                         .HasColumnType("int");
 
+                    b.PrimitiveCollection<string>("Questions")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("SearchText")
                         .IsRequired()
                         .HasMaxLength(4000)
@@ -812,10 +872,6 @@ namespace FindBack.Infrastructure.Data.Migrations
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("VerificationQuestion")
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
 
                     b.Property<string>("WithheldDetails")
                         .HasMaxLength(500)
@@ -1298,6 +1354,10 @@ namespace FindBack.Infrastructure.Data.Migrations
                     b.Property<int>("Purpose")
                         .HasColumnType("int");
 
+                    b.Property<string>("Subject")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<Guid?>("UserId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1657,11 +1717,57 @@ namespace FindBack.Infrastructure.Data.Migrations
                         .HasForeignKey("LostItemId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.OwnsMany("FindBack.Domain.ClaimAnswer", "Answers", b1 =>
+                        {
+                            b1.Property<int>("ClaimId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAddOrUpdate();
+
+                            b1.Property<string>("Answer")
+                                .IsRequired();
+
+                            b1.Property<bool?>("Matches");
+
+                            b1.Property<string>("Question")
+                                .IsRequired();
+
+                            b1.HasKey("ClaimId", "__synthesizedOrdinal");
+
+                            b1.ToTable("Claims");
+
+                            b1
+                                .ToJson("Answers")
+                                .HasColumnType("nvarchar(max)");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ClaimId");
+                        });
+
+                    b.Navigation("Answers");
+
                     b.Navigation("Claimant");
 
                     b.Navigation("FoundItem");
 
                     b.Navigation("LostItem");
+                });
+
+            modelBuilder.Entity("FindBack.Domain.ClaimMessage", b =>
+                {
+                    b.HasOne("FindBack.Domain.Claim", "Claim")
+                        .WithMany()
+                        .HasForeignKey("ClaimId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FindBack.Domain.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("SenderUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Claim");
                 });
 
             modelBuilder.Entity("FindBack.Domain.FoundItem", b =>

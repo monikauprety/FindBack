@@ -1,4 +1,5 @@
 using FindBack.Application.Common;
+using FindBack.Application.Claims;
 using FindBack.Application.Matches;
 using FindBack.Application.Reports;
 using FindBack.Application.Services;
@@ -276,6 +277,78 @@ public sealed class AdminService(
         return ReportService.ToDto(loc);
     }
 
+    // ---------- Claims ----------
+
+    public async Task<PagedResult<AdminClaimDto>> ClaimsAsync(ClaimStatus? status, bool reportedOnly, bool fraudulentOnly, Guid? claimantId, ItemType? itemType, int? itemId,
+        int? page, int? pageSize, CancellationToken ct)
+    {
+        var (p, s) = Paging.Normalize(page, pageSize);
+        var q = db.Claims.AsNoTracking().AsQueryable();
+        if (status is not null) q = q.Where(c => c.Status == status);
+        if (reportedOnly) q = q.Where(c => c.ReportedAt != null && c.ModeratedAt == null);
+        if (fraudulentOnly) q = q.Where(c => c.IsFraudulent);
+        if (claimantId is not null) q = q.Where(c => c.ClaimantUserId == claimantId);
+        if (itemId is not null) q = q.Where(c => itemType == ItemType.Lost ? c.LostItemId == itemId : c.FoundItemId == itemId);
+
+        var total = await q.CountAsync(ct);
+        var rows = await q.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Skip((p - 1) * s).Take(s).Select(c => new
+        {
+            Claim = c,
+            Claimant = c.Claimant!,
+            Title = c.LostItem != null ? c.LostItem.Title : c.FoundItem!.Title,
+            Reporter = c.LostItem != null ? c.LostItem.User! : c.FoundItem!.User!,
+            Made = db.Claims.Count(o => o.ClaimantUserId == c.ClaimantUserId),
+            Rejected = db.Claims.Count(o => o.ClaimantUserId == c.ClaimantUserId && o.Status == ClaimStatus.Rejected),
+            Fraudulent = db.Claims.Count(o => o.ClaimantUserId == c.ClaimantUserId && o.IsFraudulent)
+        }).ToListAsync(ct);
+
+        return new PagedResult<AdminClaimDto>(rows.Select(r => new AdminClaimDto(r.Claim.Id, r.Claim.ItemType, r.Claim.ItemId, r.Title, r.Claim.Status, r.Claim.CreatedAt,
+            r.Claimant.Id, r.Claimant.FullName, r.Claimant.Email!, r.Claimant.AccountState, r.Claimant.PhoneNumberConfirmed, r.Claimant.CreatedAt,
+            r.Made, r.Rejected, r.Fraudulent, r.Reporter.Id, r.Reporter.FullName,
+            r.Claim.Message, r.Claim.Answers.Select(a => new ClaimAnswerDto(a.Question, a.Answer, a.Matches)).ToList(), r.Claim.IdentifierCheck, r.Claim.HandedOverAt,
+            r.Claim.ReportedAt, r.Claim.ReportedByUserId == r.Claimant.Id, r.Claim.ReportReason, r.Claim.ModeratedAt, r.Claim.ModerationNote, r.Claim.IsFraudulent)).ToList(),
+            p, s, total);
+    }
+
+    /// <summary>Private messages are open to moderators only on a claim that was reported to them, and each look is recorded.</summary>
+    public async Task<IReadOnlyList<AdminClaimMessageDto>> ClaimMessagesAsync(Guid adminId, int claimId, CancellationToken ct)
+    {
+        var claim = await db.Claims.AsNoTracking().FirstOrDefaultAsync(c => c.Id == claimId, ct) ?? throw AppException.NotFound("The claim");
+        if (claim.ReportedAt is null) throw AppException.Forbidden("Messages can be read only after one of the two people has reported the claim.");
+        audit.Record(adminId, "claim.messages_read", "Claim", claimId.ToString());
+        await db.SaveChangesAsync(ct);
+        return await db.ClaimMessages.AsNoTracking().Where(m => m.ClaimId == claimId).OrderBy(m => m.Id)
+            .Select(m => new AdminClaimMessageDto(m.SenderUserId == claim.ClaimantUserId, m.Body, m.CreatedAt)).ToListAsync(ct);
+    }
+
+    /// <summary>Records whether a claim was fraudulent. A fraudulent claim that is still open ends at once.</summary>
+    public async Task ReviewClaimAsync(Guid adminId, int claimId, ClaimReviewRequest req, CancellationToken ct)
+    {
+        var claim = await db.Claims.FirstOrDefaultAsync(c => c.Id == claimId, ct) ?? throw AppException.NotFound("The claim");
+        var now = clock.GetUtcNow().UtcDateTime;
+        claim.IsFraudulent = req.Fraudulent;
+        claim.ModeratedAt = now;
+        claim.ModerationNote = req.Note.Trim();
+        audit.Record(adminId, req.Fraudulent ? "claim.marked_fraudulent" : "claim.cleared", "Claim", claimId.ToString());
+        if (req.Fraudulent && claim.Status is (ClaimStatus.Pending or ClaimStatus.Accepted))
+        {
+            claim.Close(ClaimStatus.Rejected, now);
+            await notifications.AddAsync(claim.ClaimantUserId, NotificationType.ClaimRejected, "Your claim was ended by a moderator",
+                "A moderator reviewed one of your claims and ended it.", $"claim-moderated:{claimId}", "Claim", claimId.ToString(), ct);
+            if (await lifecycle.FindAsync(claim.ItemType, claim.ItemId, ct: ct) is { } report)
+            {
+                await notifications.AddAsync(report.UserId, NotificationType.ReportModerated, "A claim on your report was ended",
+                    $"A moderator ended a claim on \"{ReportLifecycleService.Truncate(report.Title)}\" because it looked fraudulent. Do not hand the item to that person.",
+                    $"claim-moderated:{claimId}", "Claim", claimId.ToString(), ct);
+                await lifecycle.ReopenIfNoAcceptedClaimAsync(report, claimId, adminId, ct);
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        jobs.Signal();
+        await notifications.FlushPushAsync(ct);
+    }
+
     // ---------- Flags ----------
 
     public async Task<PagedResult<AdminFlagDto>> FlagsAsync(FlagReviewStatus? status, int? page, int? pageSize, CancellationToken ct)
@@ -353,6 +426,7 @@ public sealed class AdminService(
             await db.Matches.CountAsync(m => m.MatchStatus == MatchState.Confirmed, ct),
             await db.Claims.CountAsync(c => c.Status == ClaimStatus.Pending, ct),
             await db.Claims.CountAsync(c => c.Status == ClaimStatus.Accepted, ct),
+            await db.Claims.CountAsync(c => c.ReportedAt != null && c.ModeratedAt == null, ct),
             await db.ReportFlags.CountAsync(f => f.ReviewStatus == FlagReviewStatus.Pending, ct),
             await db.BackgroundJobs.CountAsync(j => j.Status == JobStatus.Failed, ct),
             await db.BackgroundJobs.CountAsync(j => j.Status == JobStatus.Pending, ct),

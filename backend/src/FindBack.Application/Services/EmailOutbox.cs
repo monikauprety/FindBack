@@ -89,7 +89,7 @@ public sealed class EmailJobComposer(
                 if (user.AccountState == AccountState.Deactivated) return null;
                 return templates.PasswordReset(user.Email, user.FullName, await codes.IssueAsync(user.Id, OneTimeCodePurpose.PasswordReset, ct: ct));
             case EmailOutbox.DeletionLink:
-                var token = await codes.IssueAsync(user.Id, OneTimeCodePurpose.ExternalAccountDeletion, longToken: true, ct);
+                var token = await codes.IssueAsync(user.Id, OneTimeCodePurpose.ExternalAccountDeletion, longToken: true, ct: ct);
                 var link = $"{urls.Value.PublicBaseUrl.TrimEnd('/')}/account-deletion/confirm?token={Uri.EscapeDataString(token)}";
                 return templates.ExternalDeletionConfirm(user.Email, user.FullName, link);
             default:

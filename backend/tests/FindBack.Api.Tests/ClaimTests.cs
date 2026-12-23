@@ -22,7 +22,7 @@ public class ClaimTests
 
         var claim = await (await alice.ClaimAsync(wallet)).IdAsync();
         await (await alice.Http.GetAsync($"/api/claims/{claim}/contact")).ShouldBe(HttpStatusCode.Forbidden);
-        await (await bob.PostAsync($"/api/claims/{claim}/accept")).ShouldBe(HttpStatusCode.OK);
+        await (await bob.AcceptAsync(claim)).ShouldBe(HttpStatusCode.OK);
 
         Assert.Equal(bob.Email, (await alice.GetAsync($"/api/claims/{claim}/contact")).GetProperty("reportOwner").GetProperty("email").GetString());
         Assert.Equal(alice.Phone, (await bob.GetAsync($"/api/claims/{claim}/contact")).GetProperty("claimant").GetProperty("phone").GetString());
@@ -38,8 +38,7 @@ public class ClaimTests
         await (await mallory.ClaimAsync(withQuestion, null)).ShouldBe(HttpStatusCode.BadRequest, "validation_failed");
         await (await mallory.ClaimAsync(withQuestion, "   ")).ShouldBe(HttpStatusCode.BadRequest, "validation_failed");
 
-        var withoutQuestion = await (await bob.PostFoundAsync("Green umbrella", "Large green umbrella with a wooden handle.")).IdAsync();
-        await (await mallory.ClaimAsync(withoutQuestion, null)).ShouldBe(HttpStatusCode.Created);
+        await (await mallory.ClaimAsync(withQuestion, answers: ["A dog", "A cat"])).ShouldBe(HttpStatusCode.BadRequest, "validation_failed");
     }
 
     [Fact]
@@ -65,7 +64,7 @@ public class ClaimTests
         // The finder sees that this is a second guess, and what the first one was.
         var history = (await bob.GetAsync($"/api/claims/{second}")).GetProperty("claimantHistory");
         Assert.Equal(1, history.GetProperty("claimsRejected").GetInt32());
-        Assert.Equal("A photo of my mother", history.GetProperty("earlierOnThisReport")[0].GetProperty("verificationAnswer").GetString());
+        Assert.Equal("A photo of my mother", history.GetProperty("earlierOnThisReport")[0].GetProperty("answers")[0].GetProperty("answer").GetString());
         Assert.Equal(System.Text.Json.JsonValueKind.Null, (await mallory.GetAsync($"/api/claims/{second}")).GetProperty("claimantHistory").ValueKind);
 
         await (await bob.PostAsync($"/api/claims/{second}/reject")).ShouldBe(HttpStatusCode.OK);
@@ -82,7 +81,7 @@ public class ClaimTests
         var first = await (await mallory.ClaimAsync(wallet)).IdAsync();
         await (await mallory.PostAsync($"/api/claims/{first}/withdraw")).ShouldBe(HttpStatusCode.OK);
         var second = await (await mallory.ClaimAsync(wallet)).IdAsync();
-        await (await bob.PostAsync($"/api/claims/{second}/accept")).ShouldBe(HttpStatusCode.OK);
+        await (await bob.AcceptAsync(second)).ShouldBe(HttpStatusCode.OK);
         await (await bob.PostAsync($"/api/claims/{second}/release")).ShouldBe(HttpStatusCode.OK);
         await (await mallory.ClaimAsync(wallet)).ShouldBe(HttpStatusCode.Conflict, "claim_attempts_used");
         await (await mallory.Http.GetAsync($"/api/claims/{second}/contact")).ShouldBe(HttpStatusCode.Forbidden);
@@ -153,14 +152,14 @@ public class ClaimTests
         var (bob, alice, eve) = (await api.PersonAsync("Bob"), await api.PersonAsync("Alice"), await api.PersonAsync("Eve"));
         var (wallet, _) = await AcceptedAsync(bob, alice);
         var other = await (await eve.ClaimAsync(wallet)).IdAsync();
-        await (await bob.PostAsync($"/api/claims/{other}/accept")).ShouldBe(HttpStatusCode.Conflict, "claim_already_accepted");
+        await (await bob.AcceptAsync(other)).ShouldBe(HttpStatusCode.Conflict, "claim_already_accepted");
     }
 
     private static async Task<(int Wallet, int Claim)> AcceptedAsync(Person finder, Person claimant)
     {
         var wallet = await finder.FoundWalletAsync();
         var claim = await (await claimant.ClaimAsync(wallet)).IdAsync();
-        await (await finder.PostAsync($"/api/claims/{claim}/accept")).ShouldBe(HttpStatusCode.OK);
+        await (await finder.AcceptAsync(claim)).ShouldBe(HttpStatusCode.OK);
         return (wallet, claim);
     }
 

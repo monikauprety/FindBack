@@ -91,7 +91,7 @@ public class SpamAndModerationTests
         await (await people[1].Http.GetAsync($"/api/reports/found/{wallet}")).ShouldBe(HttpStatusCode.NotFound);
         Assert.Equal(0, (await people[1].GetAsync("/api/search?q=wallet")).GetProperty("totalCount").GetInt32());
         await (await people[1].ClaimAsync(wallet)).ShouldBe(HttpStatusCode.NotFound);
-        await (await bob.PostAsync($"/api/claims/{claim}/accept")).ShouldBe(HttpStatusCode.Conflict, "report_under_review");
+        await (await bob.AcceptAsync(claim)).ShouldBe(HttpStatusCode.Conflict, "report_under_review");
         Assert.True((await bob.GetAsync($"/api/reports/found/{wallet}")).GetProperty("hiddenPendingReview").GetBoolean());
 
         foreach (var flag in await api.InDbAsync(db => db.ReportFlags.Select(f => f.Id).ToListAsync()))
@@ -116,13 +116,13 @@ public class SpamAndModerationTests
         var pending = await (await bob.PostFoundAsync("Green umbrella", "Large green umbrella with a wooden handle.")).IdAsync();
         var acceptedClaim = await (await spammer.ClaimAsync(accepted)).IdAsync();
         var pendingClaim = await (await spammer.ClaimAsync(pending)).IdAsync();
-        await (await bob.PostAsync($"/api/claims/{acceptedClaim}/accept")).ShouldBe(HttpStatusCode.OK);
+        await (await bob.AcceptAsync(acceptedClaim)).ShouldBe(HttpStatusCode.OK);
 
         await (await admin.PostAsync($"/api/admin/users/{spammer.Id}/{action}", new { reason = "Mass posting" })).ShouldBe(HttpStatusCode.NoContent);
 
         await (await eve.Http.GetAsync($"/api/reports/lost/{report}")).ShouldBe(HttpStatusCode.NotFound);
         Assert.Equal(0, (await eve.GetAsync("/api/search?q=brown")).GetProperty("totalCount").GetInt32());
-        await (await bob.PostAsync($"/api/claims/{pendingClaim}/accept")).ShouldBe(HttpStatusCode.Conflict, "claim_closed");
+        await (await bob.AcceptAsync(pendingClaim)).ShouldBe(HttpStatusCode.Conflict, "claim_closed");
         await (await bob.Http.GetAsync($"/api/claims/{acceptedClaim}/contact")).ShouldBe(HttpStatusCode.Forbidden);
         Assert.Equal("Active", (await bob.GetAsync($"/api/reports/found/{accepted}")).GetProperty("status").GetString());
 
@@ -181,7 +181,7 @@ public class SpamAndModerationTests
     {
         await using var api = await new ApiFixture().StartAsync();
         var (user, admin) = (await api.PersonAsync("Bob"), await api.PersonAsync("Admin", admin: true));
-        foreach (var path in new[] { "stats", "users", "reports", "flags", "audit", "jobs", "matching-settings" })
+        foreach (var path in new[] { "stats", "users", "reports", "claims", "flags", "audit", "jobs", "matching-settings" })
         {
             await (await user.Http.GetAsync($"/api/admin/{path}")).ShouldBe(HttpStatusCode.Forbidden);
             await (await api.Anonymous().GetAsync($"/api/admin/{path}")).ShouldBe(HttpStatusCode.Unauthorized);
@@ -198,7 +198,7 @@ public class SpamAndModerationTests
         var (bob, alice, admin) = (await api.PersonAsync("Bob"), await api.PersonAsync("Alice"), await api.PersonAsync("Admin", admin: true));
         var wallet = await bob.FoundWalletAsync();
         var claim = await (await alice.ClaimAsync(wallet)).IdAsync();
-        await (await bob.PostAsync($"/api/claims/{claim}/accept")).ShouldBe(HttpStatusCode.OK);
+        await (await bob.AcceptAsync(claim)).ShouldBe(HttpStatusCode.OK);
         await (await admin.PostAsync($"/api/admin/users/{alice.Id}/delete")).ShouldBe(HttpStatusCode.NoContent);
         Assert.Equal("Active", (await bob.GetAsync($"/api/reports/found/{wallet}")).GetProperty("status").GetString());
         Assert.Null((await api.InDbAsync(db => db.Claims.SingleAsync())).SharedClaimantEmail);

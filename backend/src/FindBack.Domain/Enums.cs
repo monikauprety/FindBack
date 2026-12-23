@@ -46,7 +46,9 @@ public enum ContactMethod
 {
     Email = 0,
     Phone = 1,
-    EmailOrPhone = 2
+    EmailOrPhone = 2,
+    /// <summary>Share nothing; the two people write to each other in FindBack.</summary>
+    InApp = 3
 }
 
 public enum HoldingArrangement
@@ -94,6 +96,18 @@ public enum ClaimStatus
     Cancelled = 4
 }
 
+/// <summary>How the number a claimant gave compares with the one on the found report. The claimant is never told.</summary>
+public enum IdentifierCheck
+{
+    NotAsked = 0,
+    /// <summary>Asked for, but the claimant did not give one.</summary>
+    NotGiven = 1,
+    /// <summary>The claimant gave a number, but the finder put none on the report.</summary>
+    NothingToCompare = 2,
+    Match = 3,
+    NoMatch = 4
+}
+
 public enum FlagReason
 {
     Inaccurate = 0,
@@ -119,7 +133,8 @@ public enum NotificationType
     ClaimRejected = 4,
     ReportStatusChanged = 5,
     ReportModerated = 6,
-    AccountNotice = 7
+    AccountNotice = 7,
+    ClaimMessage = 8
 }
 
 public enum JobStatus
@@ -134,5 +149,6 @@ public enum OneTimeCodePurpose
 {
     EmailVerification = 0,
     PasswordReset = 1,
-    ExternalAccountDeletion = 2
+    ExternalAccountDeletion = 2,
+    Handover = 3
 }

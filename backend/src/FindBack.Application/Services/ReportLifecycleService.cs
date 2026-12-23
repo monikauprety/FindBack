@@ -152,11 +152,15 @@ public sealed class ReportLifecycleService(
         if (report is FoundItem f)
         {
             f.WithheldDetails = null;
-            f.VerificationQuestion = null;
+            f.Questions = [];
             f.HoldingLocation = null;
         }
 
         await DeleteImagesAsync(report, ct);
+        db.ClaimMessages.RemoveRange(await db.ClaimMessages
+            .Where(m => report.ItemType == ItemType.Lost ? m.Claim!.LostItemId == report.Id : m.Claim!.FoundItemId == report.Id)
+            .Where(m => m.Claim!.ReportedAt == null || m.Claim.ModeratedAt != null) // evidence for the moderators stays until they decide
+            .ToListAsync(ct));
         audit.Record(actor, "report.deleted", report.ItemType.ToString(), report.Id.ToString(), reason);
     }
 

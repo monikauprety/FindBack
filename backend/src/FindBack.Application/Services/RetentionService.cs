@@ -48,6 +48,15 @@ public sealed class RetentionService(
             affected++;
         }
 
+        // Messages go at the same time, or after the same period once a claim ended; not while moderators still need them.
+        var messages = await db.ClaimMessages.Where(m => (m.Claim!.ReportedAt == null || m.Claim.ModeratedAt != null) &&
+                ((m.Claim.Status != ClaimStatus.Accepted && m.Claim.RespondedAt < sharingEnded) ||
+                 (m.Claim.LostItem != null && (m.Claim.LostItem.IsDeleted || m.Claim.LostItem.ClosedAt < sharingEnded)) ||
+                 (m.Claim.FoundItem != null && (m.Claim.FoundItem.IsDeleted || m.Claim.FoundItem.ClosedAt < sharingEnded))))
+            .Take(1000).ToListAsync(ct);
+        db.ClaimMessages.RemoveRange(messages);
+        affected += messages.Count;
+
         if (o.ReadNotificationRetentionDays is { } nDays and > 0)
         {
             var cutoff = now.AddDays(-nDays);

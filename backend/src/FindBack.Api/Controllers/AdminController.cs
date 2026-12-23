@@ -110,6 +110,24 @@ public sealed class AdminController(AdminService admin, CatalogService catalog, 
     [HttpPut("places/{id:int}")]
     public Task<LocationDto> UpdatePlace(int id, LocationUpsertRequest req, CancellationToken ct) => admin.UpsertPlaceAsync(user.UserId, id, req, ct);
 
+    // Claims
+    [HttpGet("claims")]
+    public Task<PagedResult<AdminClaimDto>> Claims([FromQuery] ClaimStatus? status, [FromQuery] bool reportedOnly, [FromQuery] bool fraudulentOnly,
+        [FromQuery] Guid? claimantId, [FromQuery] ItemType? itemType, [FromQuery] int? itemId, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
+        admin.ClaimsAsync(status, reportedOnly, fraudulentOnly, claimantId, itemType, itemId, page, pageSize, ct);
+
+    /// <summary>The conversation of a claim that was reported to the moderators. Each read is audited.</summary>
+    [HttpGet("claims/{id:int}/messages")]
+    public Task<IReadOnlyList<AdminClaimMessageDto>> ClaimMessages(int id, CancellationToken ct) => admin.ClaimMessagesAsync(user.UserId, id, ct);
+
+    /// <summary>Marks a claim as fraudulent (which ends it) or clears it.</summary>
+    [HttpPost("claims/{id:int}/review")]
+    public async Task<IActionResult> ReviewClaim(int id, ClaimReviewRequest req, CancellationToken ct)
+    {
+        await admin.ReviewClaimAsync(user.UserId, id, req, ct);
+        return NoContent();
+    }
+
     // Flags
     [HttpGet("flags")]
     public Task<PagedResult<AdminFlagDto>> Flags([FromQuery] FlagReviewStatus? status, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct) =>
