@@ -37,10 +37,11 @@ erDiagram
 | `Categories` | Controlled list with one level of parent groups (groups give "related category" scoring) | Unique `Name`; self-FK `ParentId` |
 | `Locations` | Named places with area and optional coordinates; `IsCurated` marks admin-maintained places, which reports share; a typed place belongs to one report and is deleted with it | Unique (`NormalizedName`, `NormalizedArea`) among curated places; CHECK on coordinate ranges |
 | `ReportStatuses` | Reference rows 1–6: Active, Matched, Claimed, Recovered, Withdrawn, Removed | Fixed ids (seeded) |
-| `LostItems`, `FoundItems` | Reports (separate entities as proposed). Structured attributes: colour, brand, model, material, size, marks; identifier HMAC + hint; normalised `SearchTitle`/`SearchText`; soft-delete flag; `HiddenPendingReview` (hidden by flags). Found adds holding arrangement/location, private withheld detail, verification question | **Blocking index** (`StatusId`, `IsDeleted`, `CategoryId`, date); indexes on owner, `CreatedAt`, `LocationId`, `UniqueIdentifierHash`, `ClosedAt` |
+| `LostItems`, `FoundItems` | Reports (separate entities as proposed). Structured attributes: colour, brand, model, material, size, marks; identifier HMAC + hint; normalised `SearchTitle`/`SearchText`; soft-delete flag; `HiddenPendingReview` (hidden by flags). Found adds holding arrangement/location, private withheld detail, 1–3 questions (JSON) | **Blocking index** (`StatusId`, `IsDeleted`, `CategoryId`, date); indexes on owner, `CreatedAt`, `LocationId`, `UniqueIdentifierHash`, `ClosedAt` |
 | `ItemImages` | Image metadata; binary in the image store | Exactly one of `LostItemId`/`FoundItemId` (CHECK) |
 | `Matches` | Candidate pair, composite and component scores, identifier flag, evidence JSON, overall state, each side's response, settings version | Unique (`LostItemId`, `FoundItemId`); CHECK `0 ≤ MatchScore ≤ 1` |
-| `Claims` | Claim/contact requests, verification answer, decision note, and a copy of the contact details shared at acceptance (erased when sharing ends) | Exactly one parent (CHECK); indexes by report and claimant |
+| `Claims` | Claim/contact requests, questions with answers and the reporter's judgement (JSON), result of the number check, decision note, hand-over code (hash) and time, report to moderators and its outcome, and a copy of the contact details shared at acceptance (erased when sharing ends) | Exactly one parent (CHECK); indexes by report and claimant |
+| `ClaimMessages` | Conversation about an accepted claim; deleted with the report or 14 days after the claim ends, unless moderators still have to look at it | Index by claim |
 | `Notifications` | In-app notifications with read flag | Unique (`UserId`, `DedupeKey`) for idempotency; index (`UserId`, `IsRead`, `CreatedAt`) |
 | `ReportFlags` | Flags with reason, review status, outcome, reviewer | Exactly one parent (CHECK); index (`ReviewStatus`, `CreatedAt`) |
 | `ReportStatusHistory` | Status transitions with actor and note (shown to the owner) | Index (`ItemType`, `ItemId`) |
@@ -56,7 +57,7 @@ Delete behaviour is `NO ACTION` throughout. Reports and users are never hard-del
 
 - **Migration seed (all environments):** 6 statuses, 9 category groups with 36 sub-categories (45 categories in total), the matching configuration.
 - **Runtime seed:** the `User` and `Admin` roles. A bootstrap administrator is created only if `Seed:AdminEmail` is configured; it gets a Firebase link when that person first signs in with that email.
-- **Development only** (`DevSeed:Enabled`, ASP.NET Core `Development` environment): demo accounts `admin@`, `alice@`, `bob@`, `carol@findback.test` (nobody can sign in as them, see SETUP.md section 6), 7 curated places with **fictional** coordinates, and 4 lost / 3 found synthetic reports that produce demo matches. No real personal data.
+- **Development only** (`DevSeed:Enabled`, ASP.NET Core `Development` environment): demo accounts `admin@`, `alice@`, `bob@`, `carol@findback.test` (nobody can sign in as them, see SETUP.md section 6; created 30 days old, past the limits for new accounts), 7 curated places with **fictional** coordinates, and 4 lost / 3 found synthetic reports that produce demo matches. No real personal data.
 
 ## Migrations
 

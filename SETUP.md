@@ -51,6 +51,7 @@ frontend/web/     User web app (React + Vite)
 frontend/admin/   Admin / moderation console (React + Vite)
 frontend/shared/  TypeScript API types, Firebase config and proof-of-work solver used by both apps
 database/   Idempotent SQL script of all migrations
+backend/tools/  Matching evaluation (writes docs/evaluation/)
 docs/       Architecture, API, security, privacy and evaluation documents
 ```
 
@@ -186,7 +187,7 @@ cd frontend/web && npm run typecheck && npm test && npm run build
 cd frontend/admin && npm run typecheck && npm test && npm run build
 ```
 
-The web tests cover the API client's error handling, the proof-of-work solver (`frontend/shared/pow.ts`), form and report helpers, and the match-board animation. The admin tests cover the matching-settings validation. The API tests (`backend/tests/FindBack.Api.Tests`) send real HTTP requests through the whole API and cover contact sharing, claim retries, spam limits, deactivation, typed places, the admin policy, proxy settings, photo sanitising and that the migrations match the model. They run on SQLite, not SQL Server, and start signed in, because sign-in needs Firebase.
+The web tests cover the API client's error handling, the proof-of-work solver (`frontend/shared/pow.ts`), form and report helpers, and the match-board animation. The admin tests cover the matching-settings validation. The API tests (`backend/tests/FindBack.Api.Tests`) send real HTTP requests through the whole API and cover contact sharing, claim questions and retries, serial number checks, messages, hand-over codes, spam limits, deactivation, typed places, the admin policy, proxy settings, photo sanitising and that the migrations match the model. They run on SQLite, not SQL Server, and start signed in, because sign-in needs Firebase.
 
 ---
 
@@ -226,7 +227,7 @@ Configuration is ASP.NET Core standard: `appsettings.json` → `appsettings.{Env
 | `BotProtection:ProofOfWorkEnabled`, `MaxNumber` | Bot check on auth forms and its difficulty | on, 50000 |
 | `BotProtection:BlockedUserAgents` | AI crawlers / scrapers refused with 403 | built-in list |
 | `RateLimits:*` | Request limits per IP / user | see `appsettings.json` |
-| `Abuse:*` | Limits on claims, reports, alerts and flags. An office that files many found items needs higher `MaxReportsPerDay` and `MaxOpenReportsPerUser` | see `appsettings.json` |
+| `Abuse:*` | Limits on claims, reports, messages, alerts and flags, lower limits for new accounts, lifetime of hand-over codes. An office that files many found items needs higher `MaxReportsPerDay` and `MaxOpenReportsPerUser` | see `appsettings.json` |
 | `ReverseProxy:Enabled` | Read the client address from `X-Forwarded-For`. The API refuses to start if this is on and no proxy is listed; set it to `false` when clients connect directly | off (on elsewhere) |
 | `ReverseProxy:KnownProxies`, `ReverseProxy:KnownNetworks` | Exact addresses, or networks such as `10.0.0.0/24`, of your proxy. Only these may set the client address | — |
 | `Retention:ClosedReportRetentionDays` | Anonymise closed reports after N days (owner decision) | 365 |

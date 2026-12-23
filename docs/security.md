@@ -1,10 +1,12 @@
 # Security controls and OWASP mapping
 
+Misuse by people (fake claimants, scams, stalking) is covered in [threat-model.md](threat-model.md).
+
 No claim of compliance with any standard is made. This maps implemented controls to the OWASP Top 10 (2021) categories cited by the proposal (p.15).
 
 | OWASP category | Controls |
 |---|---|
-| A01 Broken access control | Fallback policy: all endpoints authenticated unless explicitly anonymous; Admin policy on `/api/admin/*`; ownership checks in every service; 404 for other users' private resources; contact details only to the two parties of an accepted claim; sharing ends when the claim ends, the report is deleted, or 14 days after recovery; images served only through an authorised endpoint with the same visibility as the report |
+| A01 Broken access control | Fallback policy: all endpoints authenticated unless explicitly anonymous; Admin policy on `/api/admin/*`; ownership checks in every service; 404 for other users' private resources; contact details and messages only to the two parties of an accepted claim (moderators can read messages only after one of them reported the claim, and each read is audited); photos of documents only to the owner, moderators and the accepted claimant; sharing ends when the claim ends, the report is deleted, or 14 days after recovery; images served only through an authorised endpoint with the same visibility as the report |
 | A02 Cryptographic failures | HTTPS + HSTS outside Development; passwords are held by Firebase Authentication, never by FindBack; HMAC-SHA256 for identifiers, one-time codes and refresh tokens, with the key outside the DB; JWT HS256 with a ≥ 32-byte key from configuration |
 | A03 Injection | EF Core parameterised queries only; no raw SQL with user input; JSON API; server HTML pages encode all values |
 | A04 Insecure design | Privacy by default (no contact on listings, withheld details, no location); matcher can't be used as an oracle for withheld details; rate limits; single-use codes with attempt limits |
@@ -50,7 +52,9 @@ Goal: keep automated accounts, credential stuffing and bulk harvesting out, and 
 | **Form timing token** | `/account-deletion` (script-free page) | Signed render timestamp; submissions faster than `MinFormSeconds` or older than 2 h are ignored with the same response | `BotProtection:MinFormSeconds` |
 | **Rate limits** | API | Auth endpoints 10 / 5 min per IP; challenges 30 / 5 min per IP; search 60 / min per user (anti-harvesting); writes 60 / 10 min; uploads 30 / 10 min; global 300 / min | `RateLimits:*` |
 | **Report limits** | API (`ReportService`) | A near-duplicate of one's own open report is refused (word overlap ≥ 0.85, unless the serial numbers differ); 10 reports / 24 h and 20 open per user. Parallel requests of one user are handled one at a time, so a burst cannot slip through | `Abuse:DuplicateSimilarity`, `MaxReportsPerDay`, `MaxOpenReportsPerUser` |
-| **Claim limits** | API (`ClaimPolicy`) | The finder's question must be answered; two attempts per report, the second 24 h after a rejection; 5 open claims per user; the finder sees earlier attempts and answers | `Abuse:MaxClaimAttemptsPerReport`, `ClaimRetryCooldownHours`, `MaxPendingClaimsPerUser` |
+| **Claim limits** | API (`ClaimPolicy`) | The finder's 1–3 questions must be answered; two attempts per report, the second 24 h after a rejection; 5 open claims per user; the finder sees earlier attempts and answers. A claim marked as fraudulent rules out another attempt | `Abuse:MaxClaimAttemptsPerReport`, `ClaimRetryCooldownHours`, `MaxPendingClaimsPerUser` |
+| **New accounts** | API | In the first 24 h: 3 reports a day and 2 open claims | `Abuse:ProbationHours`, `ProbationMaxReportsPerDay`, `ProbationMaxPendingClaims` |
+| **Messages and hand-over codes** | API | 50 messages per person, claim and day. Codes are stored as a keyed hash, work once, expire after 60 min and allow a limited number of wrong entries | `Abuse:MaxMessagesPerClaimPerDay`, `HandoverCodeMinutes` |
 | **Alert limits** | API (`MatchingService`) | One match alert per report from the same account and 5 in total in 24 h; all matches stay listed. Agreeing serial numbers always alert | `Abuse:MaxMatchAlertsPerReportPerDay` |
 | **Automatic hiding** | API (`FlagService`) | A report flagged by 3 different people is hidden until a moderator has reviewed the flags. People whose flag was dismissed do not count again | `Abuse:FlagsToHide` |
 | **Take-down** | Admin console | Deactivating a user, or *Remove content*, removes their open reports and ends their claims | — |

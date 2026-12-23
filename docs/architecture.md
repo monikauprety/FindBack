@@ -75,10 +75,10 @@ sequenceDiagram
 ```
 
 ### Claim and contact exchange
-1. A user submits `POST /api/claims` (message, and an answer if the finder set a question). `ClaimPolicy` allows two attempts per report, the second a day after a rejection. The report owner is notified.
-2. The owner compares the answer with their private withheld detail and sees how the claimant has claimed before, and accepts or rejects. Accepting copies both parties' contact details to the claim and moves the report to *Claimed*.
-3. Only then does `GET /api/claims/{id}/contact` return both parties' names and the contact method each chose, with a safety reminder. Every view is audited.
-4. After the handover, the owner marks the report *Recovered*. It leaves search and matching, and the claimant is notified. Contact details stay available for 14 more days. They are erased at once if the claim ends or the report is deleted.
+1. A user submits `POST /api/claims` (message, an answer to each of the finder's 1–3 questions, and optionally the serial or document number). The number is compared by keyed hash; only the result is kept. `ClaimPolicy` allows two attempts per report, the second a day after a rejection. The report owner is notified.
+2. The owner marks each answer as matching or not, sees the result of the number check and how the claimant has claimed before, and accepts or rejects. Accepting needs a match for every answer. Accepting copies both parties' contact details to the claim and moves the report to *Claimed*.
+3. Only then does `GET /api/claims/{id}/contact` return both parties' names and the contact details each chose to share (possibly none), with a safety reminder. Every view is audited. The two can write to each other in the app. Moderators can read that conversation only if one of them reports the claim.
+4. When they meet, the person receiving the item shows a single-use code and the person giving it enters the code. That marks the report *Recovered*; the owner can also do it by hand. The report leaves search and matching, and the claimant is notified. Contact details stay available for 14 more days. They are erased at once if the claim ends or the report is deleted.
 
 ## Matching configuration
 
