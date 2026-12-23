@@ -66,6 +66,7 @@ export function ReportDetailPage() {
         <h1>{r.title}</h1>
         <FormAlert error={error} />
         {r.isOwner && r.moderationNote ? <Notice tone="warn" title="Note from a moderator">{r.moderationNote}</Notice> : null}
+        {r.isOwner && r.hiddenPendingReview ? <Notice tone="warn" title="Hidden while moderators review it">Several people reported a problem with this listing. Others cannot see it until a moderator has looked at it.</Notice> : null}
         {r.images.length > 0 ? (
           <div className="gallery" aria-label={`${r.images.length} photo${r.images.length === 1 ? '' : 's'}`}>
             {r.images.map((img, i) => <Photo key={img.id} path={img.url} alt={`Photo ${i + 1} of ${r.title}`} />)}
@@ -125,7 +126,9 @@ export function ReportDetailPage() {
                 : 'Tell the owner what you found and where. They decide whether to share contact details.'}
             </p>
             {r.myClaimId ? <Link className="btn" to={`/claims/${r.myClaimId}`}>See your claim ({r.myClaimStatus})</Link>
-              : open ? <Link className="btn" to={`${reportPath(type, id)}/claim`}>{r.type === 'Found' ? 'Claim this item' : 'I may have found it'}</Link> : null}
+              : r.canClaim ? <Link className="btn" to={`${reportPath(type, id)}/claim`}>{r.type === 'Found' ? 'Claim this item' : 'I may have found it'}</Link> : null}
+            {r.myClaimId && r.canClaim ? <Link to={`${reportPath(type, id)}/claim`}>Send another claim</Link> : null}
+            {r.claimRetryAt ? <p className="small muted">You can send one more claim from {new Date(r.claimRetryAt).toLocaleString()}.</p> : null}
             <p className="small muted">FindBack does not check who owns anything. Never pay to get an item back.</p>
             <Link to={`${reportPath(type, id)}/flag`} className="row small" style={{ gap: 6 }}><Icon name="flag" size={16} />Report a problem with this listing</Link>
           </div>

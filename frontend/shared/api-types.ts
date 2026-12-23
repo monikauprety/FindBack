@@ -132,6 +132,11 @@ export interface ReportDetail {
   moderationNote: string | null;
   myClaimId: number | null;
   myClaimStatus: ClaimStatus | null;
+  /** For a non-owner: whether a (new) claim is allowed now, and if not yet, from when. */
+  canClaim: boolean;
+  claimRetryAt: string | null;
+  /** Owner and moderators only: hidden from everyone else until its flags are reviewed. */
+  hiddenPendingReview: boolean;
 }
 
 export interface PlaceInput {
@@ -231,6 +236,17 @@ export interface Claim {
   iAmClaimant: boolean;
   claimantFirstName: string | null;
   matchId: number | null;
+  /** Only for the reporter, and only when a single claim is loaded. */
+  claimantHistory: ClaimantHistory | null;
+}
+
+export interface ClaimantHistory {
+  memberSince: string;
+  claimsMade: number;
+  claimsAccepted: number;
+  claimsRejected: number;
+  otherOpenClaims: number;
+  earlierOnThisReport: { id: number; status: ClaimStatus; verificationAnswer: string | null; createdAt: string }[];
 }
 
 export interface ContactParty {

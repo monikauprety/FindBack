@@ -103,6 +103,11 @@ export const claimSchema = z.object({
   verificationAnswer: z.string().trim().max(500).optional().or(z.literal('')),
 });
 
+/** When the finder set a question, an answer is required. */
+export const claimSchemaWithQuestion = claimSchema.extend({
+  verificationAnswer: z.string().trim().min(1, 'Answer the question').max(500),
+});
+
 export const flagSchema = z.object({
   reason: z.enum(['Inaccurate', 'Offensive', 'Fraudulent', 'UnsafeImage', 'Other']),
   details: z.string().trim().min(5, 'Add a short explanation (at least 5 characters)').max(500),

@@ -57,6 +57,7 @@ export function ReportDetailPage() {
       <div className="title-row">
         <h1>{r.title}</h1>
         <Badge value={r.status} />
+        {r.hiddenPendingReview && <span className="muted">Hidden until its flags are reviewed ·</span>}
         <span className="muted">{r.type} report #{r.id}</span>
       </div>
       <ErrorBanner error={remove.error ?? restore.error ?? removeImage.error} />

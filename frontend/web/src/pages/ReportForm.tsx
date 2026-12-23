@@ -213,7 +213,7 @@ export function ReportFormPage() {
               {head('sec-private', 'Kept off the listing', 'Recommended')}
               <TextArea id="withheldDetails" label="Private detail (only you see this)" optional maxLength={500} placeholder="A name on a card inside; a sticker on the back"
                 hint="Never shown to others and never used for matching. Compare it with what a claimant tells you." error={errors.withheldDetails?.message} {...register('withheldDetails')} />
-              <TextInput id="verificationQuestion" label="Question for anyone who claims it (shown publicly)" optional maxLength={200} placeholder="What is in the front pocket?" error={errors.verificationQuestion?.message} {...register('verificationQuestion')} />
+              <TextInput id="verificationQuestion" label="Question for anyone who claims it (shown publicly)" optional maxLength={200} hint="Claimants must answer it. Ask something that is hard to guess." placeholder="What is in the front pocket?" error={errors.verificationQuestion?.message} {...register('verificationQuestion')} />
             </section>
           </>
         ) : null}

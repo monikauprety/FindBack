@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { qs, ApiError, errorText } from './api';
 import { formatDate, isOpen } from './format';
-import { reportSchema } from './validation';
+import { claimSchema, claimSchemaWithQuestion, reportSchema } from './validation';
 import { refNo, reportPath } from '../components/ui';
 
 describe('web helpers', () => {
@@ -24,6 +24,13 @@ describe('web helpers', () => {
   it('keeps date-only values on the same calendar day', () => {
     expect(formatDate('2026-03-01')).toBe('1 Mar 2026');
     expect(isOpen('Withdrawn')).toBe(false);
+  });
+
+  it('requires an answer when the finder asked a question', () => {
+    const claim = { message: 'I lost this wallet near the library last week.', verificationAnswer: ' ' };
+    expect(claimSchema.safeParse(claim).success).toBe(true);
+    expect(claimSchemaWithQuestion.safeParse(claim).success).toBe(false);
+    expect(claimSchemaWithQuestion.safeParse({ ...claim, verificationAnswer: 'A black dog' }).success).toBe(true);
   });
 
   it('applies the same report rules as the API', () => {

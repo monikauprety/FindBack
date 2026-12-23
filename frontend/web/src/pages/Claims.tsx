@@ -4,11 +4,11 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
-import type { ContactParty, FlagReason } from '@shared/api-types';
+import type { ClaimantHistory, ContactParty, FlagReason } from '@shared/api-types';
 
 import { claimsApi, flagsApi, reportsApi } from '../lib/endpoints';
 import { formatDate } from '../lib/format';
-import { claimSchema, flagSchema } from '../lib/validation';
+import { claimSchema, claimSchemaWithQuestion, flagSchema } from '../lib/validation';
 import { BackLink, Button, Choices, Empty, ErrorBox, FormAlert, Loading, Notice, Stamp, StatusStamp, TextArea, refNo, reportPath, useTitle } from '../components/ui';
 import { ClaimLedger } from './Desk';
 import { useReportParams } from './ReportDetail';
@@ -22,7 +22,7 @@ export function ClaimFormPage() {
   const qc = useQueryClient();
   const report = useQuery({ queryKey: ['report', type, id], queryFn: () => reportsApi.get(type, id) });
   const [error, setError] = useState<unknown>(null);
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<z.infer<typeof claimSchema>>({ resolver: zodResolver(claimSchema) });
+  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<z.infer<typeof claimSchema>>({ resolver: zodResolver(report.data?.verificationQuestion ? claimSchemaWithQuestion : claimSchema) });
   useTitle(type === 'Found' ? 'Claim an item' : 'Contact the owner');
 
   const submit = handleSubmit(async (v) => {
@@ -52,7 +52,7 @@ export function ClaimFormPage() {
       <FormAlert error={error} />
       <TextArea id="message" label="Your message" maxLength={1000} hint="Leave out passwords, PINs and full card or document numbers." error={errors.message?.message} {...register('message')} />
       {r.verificationQuestion ? <TextArea id="verificationAnswer" label={`The finder asks: ${r.verificationQuestion}`} maxLength={500} error={errors.verificationAnswer?.message} {...register('verificationAnswer')} /> : null}
-      <p className="small muted">Your contact details are shared only if the reporter accepts. FindBack does not check ownership.</p>
+      <p className="small muted">Your contact details are shared only if the reporter accepts. FindBack does not check ownership. If a claim is not accepted, you can try only once more, a day later.</p>
       <Button type="submit" busy={isSubmitting}>Send</Button>
     </form>
   );
@@ -103,6 +103,7 @@ export function ClaimDetailPage() {
           {c.verificationQuestion ? <><h3>Answer to “{c.verificationQuestion}”</h3><p className="prewrap">{c.verificationAnswer ?? 'No answer given.'}</p></> : null}
           {c.responseNote ? <><h3>Reply from the reporter</h3><p className="prewrap">{c.responseNote}</p></> : null}
         </div>
+        {c.claimantHistory ? <History h={c.claimantHistory} /> : null}
         <p><Link to={reportPath(c.itemType, c.itemId)}>Open the report</Link></p>
       </article>
 
@@ -139,6 +140,28 @@ export function ClaimDetailPage() {
           ) : null
         ) : null}
       </aside>
+    </div>
+  );
+}
+
+function History({ h }: { h: ClaimantHistory }) {
+  const earlier = h.earlierOnThisReport;
+  return (
+    <div className="sheet stack">
+      <h2>About this person</h2>
+      {earlier.length > 0 ? (
+        <Notice tone="warn" title="They have claimed this report before">
+          <ul>
+            {earlier.map((e) => <li key={e.id}>{formatDate(e.createdAt)}, {e.status.toLowerCase()}: {e.verificationAnswer ? `“${e.verificationAnswer}”` : 'no answer given'}</li>)}
+          </ul>
+          Be careful if the answers differ: they may be guessing.
+        </Notice>
+      ) : null}
+      <dl className="fields">
+        <dt>Member since</dt><dd>{formatDate(h.memberSince)}</dd>
+        <dt>Claims made</dt><dd>{h.claimsMade} in total: {h.claimsAccepted} accepted, {h.claimsRejected} rejected</dd>
+        {h.otherOpenClaims > 0 ? <><dt>Also claiming</dt><dd>{h.otherOpenClaims} other report{h.otherOpenClaims === 1 ? '' : 's'} right now</dd></> : null}
+      </dl>
     </div>
   );
 }

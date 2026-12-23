@@ -12,7 +12,7 @@ export function UsersPage() {
   const [search, setSearch] = useState('');
   const [state, setState] = useState<AccountState | ''>('');
   const [page, setPage] = useState(1);
-  const [acting, setActing] = useState<{ id: string; action: 'deactivate' | 'delete' } | null>(null);
+  const [acting, setActing] = useState<{ id: string; action: 'deactivate' | 'remove-content' | 'delete' } | null>(null);
 
   const users = useQuery({
     queryKey: ['users', search, state, page],
@@ -20,7 +20,7 @@ export function UsersPage() {
   });
 
   const mutate = useMutation({
-    mutationFn: ({ id, action, reason }: { id: string; action: 'deactivate' | 'reactivate' | 'delete'; reason?: string }) =>
+    mutationFn: ({ id, action, reason }: { id: string; action: 'deactivate' | 'remove-content' | 'reactivate' | 'delete'; reason?: string }) =>
       api(`/api/admin/users/${id}/${action}`, { method: 'POST', json: reason ? { reason } : {} }),
     onSuccess: () => {
       setActing(null);
@@ -79,8 +79,11 @@ export function UsersPage() {
                         <span className="muted small">You</span>
                       ) : acting?.id === u.id ? (
                         acting.action === 'deactivate' ? (
-                          <ReasonForm label="Reason for deactivation (shown in audit log)" submitLabel="Deactivate" danger busy={mutate.isPending}
+                          <ReasonForm label="Reason for deactivation. Also removes their open reports and ends their claims." submitLabel="Deactivate" danger busy={mutate.isPending}
                             onSubmit={(reason) => mutate.mutate({ id: u.id, action: 'deactivate', reason })} onCancel={() => setActing(null)} />
+                        ) : acting.action === 'remove-content' ? (
+                          <ReasonForm label="Remove all open reports and end all claims of this user. Reason (shown to them on each report):" submitLabel="Remove all content" danger busy={mutate.isPending}
+                            onSubmit={(reason) => mutate.mutate({ id: u.id, action: 'remove-content', reason })} onCancel={() => setActing(null)} />
                         ) : (
                           <div className="reason-form">
                             <p>Delete this account and anonymise its data? Use only for a verified deletion request. This cannot be undone.</p>
@@ -97,6 +100,7 @@ export function UsersPage() {
                           ) : (
                             <button className="btn" onClick={() => setActing({ id: u.id, action: 'deactivate' })}>Deactivate</button>
                           )}
+                          <button className="btn btn-ghost" onClick={() => setActing({ id: u.id, action: 'remove-content' })}>Remove content…</button>
                           <button className="btn btn-ghost" onClick={() => setActing({ id: u.id, action: 'delete' })}>Delete…</button>
                         </div>
                       )}
