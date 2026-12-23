@@ -2,7 +2,7 @@
   <!-- Central package versions. .NET 10 is the current LTS release; all Microsoft packages are pinned to the 10.0 servicing line. -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <MsVersion>10.0.15</MsVersion>
+    <MsVersion>10.0.16</MsVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.Identity.Stores" Version="$(MsVersion)" />
@@ -15,7 +15,11 @@
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(MsVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="$(MsVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="$(MsVersion)" />
+    <!-- Transitive (via SqlClient); referenced directly to lift it past GHSA-jhxf-6qff-p2jg. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="$(MsVersion)" />
     <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.1" />
     <PackageVersion Include="MailKit" Version="4.18.2" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(MsVersion)" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 </Project>
