@@ -144,6 +144,13 @@ builder.Services.AddRateLimiter(o =>
         return RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = r.AuthPermitLimit, Window = TimeSpan.FromSeconds(r.AuthWindowSeconds) });
     });
+    // Every page load restores the session, and many people can share one address. The token itself cannot be guessed.
+    o.AddPolicy("refresh", ctx =>
+    {
+        var r = ctx.RequestServices.GetRequiredService<IOptions<RateLimitOptions>>().Value;
+        return RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = r.RefreshPermitLimit, Window = TimeSpan.FromSeconds(r.AuthWindowSeconds) });
+    });
     o.AddPolicy("upload", ctx =>
     {
         var r = ctx.RequestServices.GetRequiredService<IOptions<RateLimitOptions>>().Value;

@@ -39,7 +39,7 @@ public sealed class AuthController(AuthService auth, IOptions<SecurityOptions> s
     /// <summary>Rotates the session. Native clients send the refresh token in the body; the web app relies on its HttpOnly cookie.</summary>
     [HttpPost("refresh")]
     [AllowAnonymous]
-    [EnableRateLimiting("auth")]
+    [EnableRateLimiting("refresh")]
     public async Task<AuthResult> Refresh(RefreshRequest req, CancellationToken ct)
     {
         var token = WebSession.ReadRefreshToken(Request, req.RefreshToken);

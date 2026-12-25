@@ -104,6 +104,8 @@ public sealed class RateLimitOptions
     /// <summary>Requests per window per client IP on sensitive auth endpoints (login, register, codes, reset).</summary>
     public int AuthPermitLimit { get; set; } = 10;
     public int AuthWindowSeconds { get; set; } = 300;
+    /// <summary>Session restores (one per page load) per auth window per client IP.</summary>
+    public int RefreshPermitLimit { get; set; } = 300;
     /// <summary>Image uploads per window per user.</summary>
     public int UploadPermitLimit { get; set; } = 30;
     public int UploadWindowSeconds { get; set; } = 600;

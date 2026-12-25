@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using FindBack.Api.Infrastructure;
 using FindBack.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -50,6 +51,19 @@ public class ProxyAndSchemaTests
         }
 
         Assert.Equal(expectedOk, ok);
+    }
+
+    [Fact]
+    public async Task Reloading_pages_does_not_use_up_the_sign_in_limit()
+    {
+        await using var api = await new ApiFixture().StartAsync();
+        var http = api.Anonymous();
+        for (var i = 0; i < 40; i++)
+            await (await http.PostAsJsonAsync("/api/auth/refresh", new { })).ShouldBe(HttpStatusCode.Unauthorized); // no session, but not 429
+
+        for (var i = 0; i < 10; i++)
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, (await http.PostAsJsonAsync("/api/auth/firebase", new { idToken = "x" })).StatusCode);
+        await (await http.PostAsJsonAsync("/api/auth/firebase", new { idToken = "x" })).ShouldBe(HttpStatusCode.TooManyRequests);
     }
 
     [Fact]
