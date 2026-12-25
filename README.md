@@ -94,7 +94,7 @@ cd frontend/admin && cp .env.example .env.local && npm ci && npm run dev        
 
 ## Tests
 ```bash
-cd backend && dotnet test --solution FindBack.slnx         # 50 tests: the API on SQLite
+cd backend && dotnet test --solution FindBack.slnx         # 51 tests: the API on SQLite
 cd frontend/web && npm test                                # 22 tests
 cd frontend/admin && npm test                              # 6 tests
 ```
