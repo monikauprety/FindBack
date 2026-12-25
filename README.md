@@ -48,6 +48,8 @@ Built from the master's project proposal.
 
 ![The start page and the desk with possible matches on a phone](docs/screenshots/mobile-pair.png)
 
+**Demo video:** [submission/FindBack_demo.mp4](submission/FindBack_demo.mp4) (3.5 minutes, captions, no sound). It uses demo data on a local computer and skips the Firebase sign-in.
+
 Screens use the synthetic demo data.
 
 ## Architecture
