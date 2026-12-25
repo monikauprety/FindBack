@@ -12,13 +12,14 @@ export function DashboardPage() {
 
   const tiles: { label: string; value: number; to?: string; alert?: boolean }[] = [
     { label: 'Pending flags', value: data.pendingFlags, to: '/flags', alert: data.pendingFlags > 0 },
+    { label: 'Reported claims', value: data.reportedClaims, to: '/claims?show=reported', alert: data.reportedClaims > 0 },
     { label: 'Open lost reports', value: data.openLostReports, to: '/reports' },
     { label: 'Open found reports', value: data.openFoundReports, to: '/reports' },
     { label: 'Recovered / returned', value: data.recoveredReports },
     { label: 'Suggested matches', value: data.activeMatches },
     { label: 'Confirmed by both parties', value: data.confirmedMatches },
-    { label: 'Pending claims', value: data.pendingClaims },
-    { label: 'Accepted claims', value: data.acceptedClaims },
+    { label: 'Pending claims', value: data.pendingClaims, to: '/claims?status=Pending' },
+    { label: 'Accepted claims', value: data.acceptedClaims, to: '/claims?status=Accepted' },
     { label: 'Active users', value: data.activeUsers, to: '/users' },
     { label: 'Awaiting email verification', value: data.pendingVerificationUsers },
     { label: 'Deactivated users', value: data.deactivatedUsers },

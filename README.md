@@ -22,7 +22,7 @@ Built from the master's project proposal.
 
 - **Explainable matches, not a black box.** Each suggestion shows its evidence (same category, found two days after the loss, 300 m apart, same brand) instead of a bare score.
 - **Privacy first.** Phone numbers and emails never appear on a listing. Contact details are shared only after the finder accepts a claim, and serial numbers are stored only as a keyed hash.
-- **Proof of ownership.** Claimants answer a private detail the finder kept off the listing; FindBack never decides who owns an item.
+- **Checks before a hand-over.** Claimants answer the finder's questions, serial numbers are compared, and a single-use code confirms the hand-over. FindBack never decides who owns an item.
 - **Two clients, one API.** The web app and the admin console share the same API contract.
 - **No trackers, no third-party CAPTCHA.** Self-hosted proof-of-work bot checks, rate limits and AI-crawler opt-outs.
 
@@ -79,34 +79,36 @@ dotnet run --project src/FindBack.Api          # http://localhost:5080, Swagger 
 ```bash
 dotnet run --project src/FindBack.Api --launch-profile sqlite
 ```
-In Development the API applies migrations, seeds **synthetic** demo data, and writes its own emails (match and claim notices) to `backend/src/FindBack.Api/App_Data/dev-outbox/`.
+In Development the API applies migrations, seeds **synthetic** demo data, and writes its own emails to `backend/src/FindBack.Api/App_Data/dev-outbox/`. The only emails it sends itself are the account-deletion link and the "account deleted" notice; match and claim notices appear in the app, not by email.
 Sign-in goes through the Firebase project `find-back-app`, also locally (see `docs/firebase-auth.md`). To be an administrator locally, set your email as `Seed:AdminEmail` and sign in with it.
 
 ### User web app
 ```bash
-cd frontend/web && npm ci && npm run dev                 # http://localhost:5174
+cd frontend/web && cp .env.example .env.local && npm ci && npm run dev                 # http://localhost:5174
 ```
 
 ### Admin console
 ```bash
-cd frontend/admin && npm ci && npm run dev               # http://localhost:5173 (sign in with your Seed:AdminEmail account)
+cd frontend/admin && cp .env.example .env.local && npm ci && npm run dev               # http://localhost:5173 (sign in with your Seed:AdminEmail account)
 ```
 
 ## Tests
 ```bash
-cd frontend/web && npm test                                # 20 tests
+cd backend && dotnet test --solution FindBack.slnx         # 50 tests: the API on SQLite
+cd frontend/web && npm test                                # 22 tests
 cd frontend/admin && npm test                              # 6 tests
 ```
-What they cover: SETUP.md, section 7.
+What they cover: SETUP.md, section 7. GitHub Actions (`.github/workflows/ci.yml`) runs all of them, the type checks, the builds and the dependency audits on every push and pull request.
 
 ## Features
 - Accounts: sign-in with Firebase Authentication (email and password, Google, Facebook, phone), registration with consent, email confirmation and password reset by Firebase, rotating FindBack sessions, profile, account deletion.
 - Lost and found reports: category, description, structured details, optional unique number (stored only as a keyed hash), date, approximate place, photos with privacy guidance and metadata stripping, holding place and a private verification detail for found items; edit, withdraw, reopen, mark recovered, delete, status history.
 - Search: keyword relevance, type/category/place/date/status filters, sorting, paging.
 - Matching: blocking by category group and date window; TF-IDF text + edit distance, category, haversine/name location, date proximity, attribute agreement; renormalised weighted score; unique-identifier override; evidence shown instead of a bare score; background processing; admin-configurable weights and threshold.
-- Claims: claim with verification answer, accept/reject, contact exchange only after acceptance, safety reminders.
+- Claims: one to three questions with a match/no-match decision for each answer; serial and document numbers compared by keyed hash; one retry after a rejection, a day later; claimant history; messages in the app; hand-over code; reporting a claim; contact exchange only after acceptance, ending when the claim ends, the report is deleted, or two weeks after the item is returned.
+- Spam control: near-duplicate reports refused, caps on reports and open claims (lower for new accounts), limited match alerts, reports hidden for review after three people flag them.
 - Notifications: in-app with unread count (push abstraction ready but disabled).
-- Moderation: flags, report removal/restore, unsafe-image removal, users, categories, places, statistics, audit log, background jobs.
+- Moderation: flags, claims, report removal/restore, unsafe-image removal, users, categories, places, statistics, audit log, background jobs.
 - Bot and AI-crawler protection: self-hosted proof-of-work check on sign-up/sign-in/reset forms, honeypots, rate limits, AI-crawler user-agent blocking, robots.txt / TDMRep / ai.txt opt-outs, `noai` robots headers. No third-party CAPTCHA or trackers.
 - Light and dark mode on the web app and the admin console: follows the system setting until someone picks one with the button at the top right; the choice is remembered.
 - Distinct visual identity: the web app uses a "study notes" look for its young audience (highlighter pink for lost, green for found, an interactive example of matching on the start page); the admin console uses the "lost-property office" look (manila, ink, rubber stamps, luggage tags). Both use a custom icon set.
@@ -119,7 +121,8 @@ What they cover: SETUP.md, section 7.
 | [docs/api.md](docs/api.md) · [docs/api/openapi.json](docs/api/openapi.json) | API reference |
 | [docs/security.md](docs/security.md) | OWASP-oriented controls, secrets, bot and AI-crawler protection |
 | [docs/firebase-auth.md](docs/firebase-auth.md) | Sign-in with Firebase: console settings, first administrator |
-| [docs/evaluation/matching-evaluation-results.md](docs/evaluation/matching-evaluation-results.md) | Measured precision/recall/F1/top-k, grid search, ablation, timing, failure analysis (synthetic data) |
+| [docs/evaluation/matching-evaluation-results.md](docs/evaluation/matching-evaluation-results.md) | Measured precision/recall/F1/top-k on generated data, tuned on one set and reported on another; [how to run it and add human-written pairs](docs/evaluation/README.md) |
+| [docs/threat-model.md](docs/threat-model.md) | Who could misuse FindBack, the controls and the tests for them |
 | [docs/known-limitations.md](docs/known-limitations.md) | Limitations, unverified items, deferred features |
 | [docs/user-guide.md](docs/user-guide.md) | How to use the web app and the admin console |
 

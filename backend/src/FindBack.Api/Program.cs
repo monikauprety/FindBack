@@ -31,6 +31,7 @@ builder.Services.AddOptions<JwtOptions>().Bind(config.GetSection(JwtOptions.Sect
 builder.Services.AddOptions<SecurityOptions>().Bind(config.GetSection(SecurityOptions.Section))
     .Validate(o => o.IdentifierHmacKey.Length >= 32, "Security:IdentifierHmacKey must be at least 32 characters.")
     .ValidateOnStart();
+builder.Services.Configure<AbuseOptions>(config.GetSection(AbuseOptions.Section));
 builder.Services.Configure<ImageOptions>(config.GetSection(ImageOptions.Section));
 builder.Services.Configure<RetentionOptions>(config.GetSection(RetentionOptions.Section));
 builder.Services.Configure<AppUrlOptions>(config.GetSection(AppUrlOptions.Section));
@@ -176,7 +177,6 @@ builder.Services.AddRateLimiter(o =>
     });
 });
 
-// ---------- CORS (admin console origin only; the native app does not need CORS) ----------
 // ---------- CORS (admin console and user web app; the native app does not need CORS) ----------
 var corsOrigins = (config.GetSection("Cors:AdminOrigins").Get<string[]>() ?? [])
     .Concat(config.GetSection("Cors:WebOrigins").Get<string[]>() ?? [])
@@ -188,15 +188,16 @@ builder.Services.AddCors(o => o.AddPolicy("clients", p => p.WithOrigins(corsOrig
     .SetPreflightMaxAge(TimeSpan.FromHours(1))));
 
 // ---------- Reverse proxy, HTTPS, limits ----------
-if (config.GetValue<bool>("ReverseProxy:Enabled"))
+var proxies = ReverseProxySettings.Read(config);
+if (proxies.Enabled)
 {
     builder.Services.Configure<ForwardedHeadersOptions>(o =>
     {
         o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
         o.KnownIPNetworks.Clear();
         o.KnownProxies.Clear();
-        foreach (var proxy in config.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
-            o.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
+        foreach (var proxy in proxies.Addresses) o.KnownProxies.Add(proxy);
+        foreach (var network in proxies.Networks) o.KnownIPNetworks.Add(network);
     });
 }
 
@@ -254,6 +255,9 @@ if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"
         app.Logger.LogWarning("Jobs:EnableWorker is false on this instance. Emails and matching run only on an instance where it is true.");
 }
 
+// With no known proxy, ASP.NET Core would believe X-Forwarded-For from anyone and every per-IP limit could be bypassed.
+if (proxies.Problems.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, proxies.Problems));
+
 // ---------- Database migration & seeding ----------
 using (var scope = app.Services.CreateScope())
 {
@@ -279,7 +283,7 @@ using (var scope = app.Services.CreateScope())
             // Common first-run problem: no SQL Server / LocalDB on the machine. Say how to fix it instead of a bare stack trace.
             app.Logger.LogCritical(ex,
                 "Cannot reach SQL Server ({Message}). Install SQL Server Express LocalDB or point ConnectionStrings:FindBack at a server, " +
-                "or run without SQL Server: dotnet run --launch-profile sqlite (see SETUP.md, Option D).", ex.Message);
+                "or run without SQL Server: dotnet run --launch-profile sqlite (see SETUP.md, Option C).", ex.Message);
             throw;
         }
     }
@@ -288,7 +292,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 // ---------- Pipeline ----------
-if (config.GetValue<bool>("ReverseProxy:Enabled")) app.UseForwardedHeaders();
+if (proxies.Enabled) app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseMiddleware<SecurityHeadersMiddleware>();

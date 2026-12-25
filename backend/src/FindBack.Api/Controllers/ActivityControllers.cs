@@ -41,10 +41,10 @@ public sealed class ClaimsController(ClaimService claims, ICurrentUser user) : C
     public Task<ClaimDto> Get(int id, CancellationToken ct) => claims.GetAsync(id, user.UserId, ct);
 
     [HttpPost("{id:int}/accept")]
-    public Task<ClaimDto> Accept(int id, ClaimDecisionRequest req, CancellationToken ct) => claims.AcceptAsync(id, user.UserId, req.Note, ct);
+    public Task<ClaimDto> Accept(int id, ClaimDecisionRequest req, CancellationToken ct) => claims.AcceptAsync(id, user.UserId, req, ct);
 
     [HttpPost("{id:int}/reject")]
-    public Task<ClaimDto> Reject(int id, ClaimDecisionRequest req, CancellationToken ct) => claims.RejectAsync(id, user.UserId, req.Note, ct);
+    public Task<ClaimDto> Reject(int id, ClaimDecisionRequest req, CancellationToken ct) => claims.RejectAsync(id, user.UserId, req, ct);
 
     /// <summary>The reporter takes back an acceptance; contact details stop being shared and another claim can be accepted.</summary>
     [HttpPost("{id:int}/release")]
@@ -56,6 +56,30 @@ public sealed class ClaimsController(ClaimService claims, ICurrentUser user) : C
     /// <summary>Contact details of both parties — only for the two parties and only after acceptance.</summary>
     [HttpGet("{id:int}/contact")]
     public Task<ContactExchangeDto> Contact(int id, CancellationToken ct) => claims.GetContactAsync(id, user.UserId, ct);
+
+    [HttpGet("{id:int}/messages")]
+    public Task<IReadOnlyList<ClaimMessageDto>> Messages(int id, CancellationToken ct) => claims.MessagesAsync(id, user.UserId, ct);
+
+    /// <summary>Writes to the other person of an accepted claim.</summary>
+    [HttpPost("{id:int}/messages")]
+    [EnableRateLimiting("write")]
+    public async Task<ActionResult<ClaimMessageDto>> SendMessage(int id, SendMessageRequest req, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status201Created, await claims.SendMessageAsync(id, user.UserId, req.Body, ct));
+
+    /// <summary>A new single-use code for the person who receives the item.</summary>
+    [HttpPost("{id:int}/handover-code")]
+    [EnableRateLimiting("write")]
+    public Task<HandoverCodeDto> HandoverCode(int id, CancellationToken ct) => claims.CreateHandoverCodeAsync(id, user.UserId, ct);
+
+    /// <summary>The person who hands the item over enters the receiver's code; the report closes as returned.</summary>
+    [HttpPost("{id:int}/handover")]
+    [EnableRateLimiting("write")]
+    public Task<ClaimDto> Handover(int id, HandoverRequest req, CancellationToken ct) => claims.ConfirmHandoverAsync(id, user.UserId, req.Code, ct);
+
+    /// <summary>Asks the moderators to look at this claim.</summary>
+    [HttpPost("{id:int}/report")]
+    [EnableRateLimiting("write")]
+    public Task<ClaimDto> Report(int id, ReportClaimRequest req, CancellationToken ct) => claims.ReportAsync(id, user.UserId, req.Reason, ct);
 }
 
 [ApiController]

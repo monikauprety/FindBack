@@ -10,7 +10,7 @@ import { useAuth } from '../lib/auth';
 import { authApi, type RegistrationDetails } from '../lib/endpoints';
 import {
   addEmail, createPasswordUser, currentFirebaseUser, freshIdToken, pendingRegistration, resendVerification, sendPasswordReset,
-  sendPhoneCode, signInWithFacebook, signInWithGoogle, signInWithPassword,
+  sendPhoneCode, signInWithFacebook, signInWithGoogle, signInWithPassword, type SendPhoneCode,
 } from '../lib/firebase';
 import { emailOnlySchema, finishSchema, phoneSignInSchema, registerSchema, signInSchema, smsCodeSchema } from '../lib/validation';
 import { Button, FormAlert, Notice, Steps, TextInput, useTitle } from '../components/ui';
@@ -136,20 +136,20 @@ function OtherMethods({ onUser, verb }: { onUser: (user: User) => Promise<void>;
   );
 }
 
-/** Firebase phone sign-in: a text message with a 6-digit code. */
-function PhoneForm({ onUser }: { onUser: (user: User) => Promise<void> }) {
+/** A text message with a 6-digit code: to sign in, or with `send` to confirm a number for someone already signed in. */
+export function PhoneForm({ onUser, send = sendPhoneCode, defaultNumber }: { onUser: (user: User) => Promise<void>; send?: SendPhoneCode; defaultNumber?: string }) {
   const once = useSingleFlight();
   const recaptchaHost = useRef<HTMLDivElement>(null);
   const [sent, setSent] = useState<{ number: string; confirm: (code: string) => Promise<User>; reset: () => void } | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const numberForm = useForm<z.infer<typeof phoneSignInSchema>>({ resolver: zodResolver(phoneSignInSchema) });
+  const numberForm = useForm<z.infer<typeof phoneSignInSchema>>({ resolver: zodResolver(phoneSignInSchema), defaultValues: { phoneNumber: defaultNumber } });
   const codeForm = useForm<z.infer<typeof smsCodeSchema>>({ resolver: zodResolver(smsCodeSchema) });
 
   const sendCode = numberForm.handleSubmit(({ phoneNumber }) => once(async () => {
     setError(null);
     const e164 = phoneNumber.replace(/[^\d+]/g, '');
     try {
-      setSent({ number: phoneNumber.trim(), ...(await sendPhoneCode(e164, recaptchaHost.current!)) });
+      setSent({ number: phoneNumber.trim(), ...(await send(e164, recaptchaHost.current!)) });
     } catch (e) {
       setError(e);
     }

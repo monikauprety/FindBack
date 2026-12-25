@@ -1,4 +1,36 @@
+using System.Net;
+
 namespace FindBack.Api.Infrastructure;
+
+/// <summary>Which proxies may set X-Forwarded-For. The per-IP rate limits depend on this being exact.</summary>
+public sealed record ReverseProxySettings(bool Enabled, IReadOnlyList<IPAddress> Addresses, IReadOnlyList<IPNetwork> Networks, IReadOnlyList<string> Problems)
+{
+    public static ReverseProxySettings Read(IConfiguration config)
+    {
+        var addresses = new List<IPAddress>();
+        var networks = new List<IPNetwork>();
+        var problems = new List<string>();
+        if (!config.GetValue<bool>("ReverseProxy:Enabled")) return new(false, addresses, networks, problems);
+
+        foreach (var value in config.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
+        {
+            if (IPAddress.TryParse(value, out var ip)) addresses.Add(ip);
+            else problems.Add($"ReverseProxy__KnownProxies contains '{value}', which is not an IP address.");
+        }
+
+        foreach (var value in config.GetSection("ReverseProxy:KnownNetworks").Get<string[]>() ?? [])
+        {
+            if (!IPNetwork.TryParse(value, out var network)) problems.Add($"ReverseProxy__KnownNetworks contains '{value}', which is not a network such as 10.0.0.0/24.");
+            else if (network.PrefixLength == 0) problems.Add($"ReverseProxy__KnownNetworks contains '{value}', which trusts every client.");
+            else networks.Add(network);
+        }
+
+        if (addresses.Count == 0 && networks.Count == 0)
+            problems.Add("ReverseProxy__Enabled is true but no proxy is listed, so any client could fake its IP address and bypass the rate limits. " +
+                         "Set ReverseProxy__KnownProxies__0 or ReverseProxy__KnownNetworks__0, or ReverseProxy__Enabled=false when clients connect directly.");
+        return new(true, addresses, networks, problems);
+    }
+}
 
 /// <summary>
 /// Refuses to start a Staging or Production API whose settings would silently break sign-in or email: no Firebase project, no mail
@@ -47,6 +79,8 @@ public static class DeploymentChecks
                 if (!SameSite(api.Host, origin.Host))
                     problems.Add($"The web app ({origin.Host}) and the API ({api.Host}) are on different sites, so the sign-in cookie is never sent " +
                                  "and users are signed out on every reload. Use custom domains under one domain, e.g. app.example.com and api.example.com.");
+
+        problems.AddRange(ReverseProxySettings.Read(config).Problems);
 
         // Photos must live outside the deployment folder, which is replaced (or read-only) on every deploy.
         if (string.Equals(config["Storage:Provider"] ?? "Local", "Local", StringComparison.OrdinalIgnoreCase) &&

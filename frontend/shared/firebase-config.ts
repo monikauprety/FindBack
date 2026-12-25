@@ -54,6 +54,8 @@ export function firebaseErrorText(code: string | undefined): string {
       return 'The browser blocked the sign-in window. Allow pop-ups for this site and try again.';
     case 'auth/account-exists-with-different-credential':
       return 'This email already signs in another way. Use that method first; you can then add this one.';
+    case 'auth/credential-already-in-use':
+      return 'That phone number already belongs to another account.';
     case 'auth/invalid-phone-number':
       return 'Enter the phone number with its country code, for example +977 98XXXXXXXX.';
     case 'auth/invalid-verification-code':

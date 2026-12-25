@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Identity;
 
 namespace FindBack.Domain;
 
-/// <summary>Registered account holder (ERD "User"). Password hashing is delegated to ASP.NET Core Identity.</summary>
+/// <summary>Registered account holder (ERD "User"). Credentials are held by Firebase Authentication; no password is stored.</summary>
 public class ApplicationUser : IdentityUser<Guid>
 {
     public string FullName { get; set; } = string.Empty;
@@ -39,7 +39,7 @@ public class Location
     public string NormalizedArea { get; set; } = string.Empty;
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
-    /// <summary>Curated (admin-maintained) places appear in suggestions; user-entered ones are kept private to reports.</summary>
+    /// <summary>Curated (admin-maintained) places appear in suggestions and are shared; a user-entered place belongs to one report.</summary>
     public bool IsCurated { get; set; }
     public DateTime CreatedAt { get; set; }
 }
@@ -96,6 +96,11 @@ public abstract class ItemReport
     public bool IsDeleted { get; set; }
     public DateTime? DeletedAt { get; set; }
     public string? ModerationNote { get; set; }
+    /// <summary>Set when enough different users flag the report; it stays out of search, matching and claims until a moderator reviews the flags.</summary>
+    public bool HiddenPendingReview { get; set; }
+
+    /// <summary>Whether people other than the owner and moderators may see the report.</summary>
+    public bool IsPubliclyVisible => !IsDeleted && !HiddenPendingReview && ReportStatuses.IsOpen(StatusCode);
 
     public ReportStatusCode StatusCode
     {
@@ -125,8 +130,8 @@ public class FoundItem : ItemReport
     /// knowledge of it (proposal §7.3). Visible only to the finder and administrators; never used in matching.
     /// </summary>
     public string? WithheldDetails { get; set; }
-    /// <summary>Optional public question a claimant is asked to answer (e.g. "What is engraved on the back?").</summary>
-    public string? VerificationQuestion { get; set; }
+    /// <summary>One to three questions every claimant must answer (e.g. "What is engraved on the back?").</summary>
+    public List<string> Questions { get; set; } = [];
     public override ItemType ItemType => ItemType.Found;
     public override DateOnly EventDate => FoundDate;
 }
@@ -191,15 +196,71 @@ public class Claim
     public ApplicationUser? Claimant { get; set; }
     public int? MatchId { get; set; }
     public string Message { get; set; } = string.Empty;
-    /// <summary>Claimant's answer to the finder's verification question / description of withheld detail.</summary>
-    public string? VerificationAnswer { get; set; }
+    /// <summary>The finder's questions as they were when the claim was made, the answers, and how the finder judged them.</summary>
+    public List<ClaimAnswer> Answers { get; set; } = [];
+    /// <summary>Result of comparing the claimant's serial, IMEI or document number. The number itself is not stored.</summary>
+    public IdentifierCheck IdentifierCheck { get; set; }
+    /// <summary>What the claimant agreed to share if the claim is accepted.</summary>
+    public ContactMethod ContactMethod { get; set; } = ContactMethod.InApp;
     public ClaimStatus Status { get; set; }
     public string? ResponseNote { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? RespondedAt { get; set; }
 
+    /// <summary>Set when the giver entered the receiver's single-use code at the hand-over.</summary>
+    public DateTime? HandedOverAt { get; set; }
+
+    // One of the two people asked the moderators to look at this claim.
+    public DateTime? ReportedAt { get; set; }
+    public Guid? ReportedByUserId { get; set; }
+    public string? ReportReason { get; set; }
+    public DateTime? ModeratedAt { get; set; }
+    public string? ModerationNote { get; set; }
+    /// <summary>A moderator decided that the claimant was trying to get something that is not theirs.</summary>
+    public bool IsFraudulent { get; set; }
+
+    // Contact details as they were when the claim was accepted, so later profile changes are not passed on to
+    // someone met once. Erased as soon as the claim ends or the sharing period is over.
+    public string? SharedOwnerName { get; set; }
+    public string? SharedOwnerEmail { get; set; }
+    public string? SharedOwnerPhone { get; set; }
+    public string? SharedClaimantName { get; set; }
+    public string? SharedClaimantEmail { get; set; }
+    public string? SharedClaimantPhone { get; set; }
+
     public ItemType ItemType => LostItemId.HasValue ? ItemType.Lost : ItemType.Found;
     public int ItemId => LostItemId ?? FoundItemId ?? 0;
+
+    /// <summary>Ends the claim and erases the shared contact details. Every transition out of Pending/Accepted goes through here.</summary>
+    public void Close(ClaimStatus status, DateTime now)
+    {
+        Status = status;
+        RespondedAt = now;
+        EraseSharedContact();
+    }
+
+    public void EraseSharedContact() =>
+        SharedOwnerName = SharedOwnerEmail = SharedOwnerPhone = SharedClaimantName = SharedClaimantEmail = SharedClaimantPhone = null;
+}
+
+/// <summary>One question and answer of a claim, stored as JSON in the claim row.</summary>
+public class ClaimAnswer
+{
+    public string Question { get; set; } = string.Empty;
+    public string Answer { get; set; } = string.Empty;
+    /// <summary>The finder's judgement; null until decided. Never shown to the claimant, who could otherwise guess answer by answer.</summary>
+    public bool? Matches { get; set; }
+}
+
+/// <summary>A message between the two people of an accepted claim, so neither has to give out a phone number or address.</summary>
+public class ClaimMessage
+{
+    public long Id { get; set; }
+    public int ClaimId { get; set; }
+    public Claim? Claim { get; set; }
+    public Guid SenderUserId { get; set; }
+    public string Body { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; }
 }
 
 public class Notification
@@ -278,6 +339,8 @@ public class OneTimeCode
     public Guid Id { get; set; }
     public Guid? UserId { get; set; }
     public OneTimeCodePurpose Purpose { get; set; }
+    /// <summary>What the code is for, when a person can have several (the claim ID of a hand-over code).</summary>
+    public string? Subject { get; set; }
     public string CodeHash { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
     public DateTime ExpiresAt { get; set; }

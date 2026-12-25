@@ -1,4 +1,5 @@
 using FindBack.Application.Common;
+using FindBack.Application.Claims;
 using FindBack.Application.Matches;
 using FindBack.Application.Reports;
 using FindBack.Application.Services;
@@ -62,16 +63,36 @@ public sealed class AdminService(
         if (adminId == userId) throw AppException.BadRequest("self_action", "You cannot deactivate your own account.");
         var user = await users.FindByIdAsync(userId.ToString());
         if (user is null || user.AccountState == AccountState.Deleted) throw AppException.NotFound("The user");
-        if (user.AccountState == AccountState.Deactivated) return;
-        user.AccountState = AccountState.Deactivated;
-        user.DeactivatedAt = clock.GetUtcNow().UtcDateTime;
-        user.DeactivationReason = reason.Trim();
-        await users.UpdateAsync(user);
-        await users.UpdateSecurityStampAsync(user); // invalidates outstanding access tokens
-        foreach (var t in await db.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null).ToListAsync(ct))
-            t.RevokedAt = clock.GetUtcNow().UtcDateTime;
-        audit.Record(adminId, "user.deactivated", "User", userId.ToString());
+        if (user.AccountState != AccountState.Deactivated)
+        {
+            user.AccountState = AccountState.Deactivated;
+            user.DeactivatedAt = clock.GetUtcNow().UtcDateTime;
+            user.DeactivationReason = reason.Trim();
+            await users.UpdateAsync(user);
+            await users.UpdateSecurityStampAsync(user); // invalidates outstanding access tokens
+            foreach (var t in await db.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null).ToListAsync(ct))
+                t.RevokedAt = clock.GetUtcNow().UtcDateTime;
+            audit.Record(adminId, "user.deactivated", "User", userId.ToString());
+        }
+
+        await RemoveContentAsync(adminId, userId, "Account deactivated", ct);
+    }
+
+    /// <summary>Takes down everything the user has live, without touching the account (it may be active or already deactivated).</summary>
+    public async Task RemoveUserContentAsync(Guid adminId, Guid userId, string reason, CancellationToken ct)
+    {
+        if (adminId == userId) throw AppException.BadRequest("self_action", "You cannot remove your own content this way.");
+        if (!await db.Users.AnyAsync(u => u.Id == userId && u.AccountState != AccountState.Deleted, ct)) throw AppException.NotFound("The user");
+        await RemoveContentAsync(adminId, userId, reason.Trim(), ct);
+    }
+
+    private async Task RemoveContentAsync(Guid adminId, Guid userId, string note, CancellationToken ct)
+    {
+        var removed = await lifecycle.RemoveAllByUserAsync(userId, adminId, note, ct);
+        audit.Record(adminId, "user.content_removed", "User", userId.ToString(), $"reports:{removed}");
         await db.SaveChangesAsync(ct);
+        jobs.Signal();
+        await notifications.FlushPushAsync(ct);
     }
 
     public async Task ReactivateUserAsync(Guid adminId, Guid userId, CancellationToken ct)
@@ -146,7 +167,10 @@ public sealed class AdminService(
     {
         var report = await lifecycle.FindAsync(type, id, ct: ct) ?? throw AppException.NotFound("The report");
         if (report.StatusCode != ReportStatusCode.Removed) throw AppException.Conflict("invalid_status", "Only a removed report can be restored.");
+        if (!await db.Users.AnyAsync(u => u.Id == report.UserId && u.AccountState == AccountState.Active, ct))
+            throw AppException.Conflict("owner_inactive", "The owner's account is not active. Reactivate it before restoring the report.");
         report.ModerationNote = null;
+        report.HiddenPendingReview = false;
         await lifecycle.ChangeStatusAsync(report, ReportStatusCode.Active, adminId, "Restored by moderator", ct);
         await notifications.AddAsync(report.UserId, NotificationType.ReportModerated, "A report was restored",
             $"\"{ReportLifecycleService.Truncate(report.Title)}\" was restored by a moderator and is visible again.",
@@ -245,12 +269,84 @@ public sealed class AdminService(
         loc.Latitude = req.Latitude;
         loc.Longitude = req.Longitude;
         loc.IsCurated = true;
-        if (await db.Locations.AnyAsync(l => l.Id != loc.Id && l.NormalizedName == loc.NormalizedName && l.NormalizedArea == loc.NormalizedArea, ct))
+        if (await db.Locations.AnyAsync(l => l.IsCurated && l.Id != loc.Id && l.NormalizedName == loc.NormalizedName && l.NormalizedArea == loc.NormalizedArea, ct))
             throw AppException.Conflict("duplicate_place", "A place with this name and area already exists.");
         await db.SaveChangesAsync(ct);
         audit.Record(adminId, id is null ? "place.created" : "place.updated", "Location", loc.Id.ToString());
         await db.SaveChangesAsync(ct);
         return ReportService.ToDto(loc);
+    }
+
+    // ---------- Claims ----------
+
+    public async Task<PagedResult<AdminClaimDto>> ClaimsAsync(ClaimStatus? status, bool reportedOnly, bool fraudulentOnly, Guid? claimantId, ItemType? itemType, int? itemId,
+        int? page, int? pageSize, CancellationToken ct)
+    {
+        var (p, s) = Paging.Normalize(page, pageSize);
+        var q = db.Claims.AsNoTracking().AsQueryable();
+        if (status is not null) q = q.Where(c => c.Status == status);
+        if (reportedOnly) q = q.Where(c => c.ReportedAt != null && c.ModeratedAt == null);
+        if (fraudulentOnly) q = q.Where(c => c.IsFraudulent);
+        if (claimantId is not null) q = q.Where(c => c.ClaimantUserId == claimantId);
+        if (itemId is not null) q = q.Where(c => itemType == ItemType.Lost ? c.LostItemId == itemId : c.FoundItemId == itemId);
+
+        var total = await q.CountAsync(ct);
+        var rows = await q.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Skip((p - 1) * s).Take(s).Select(c => new
+        {
+            Claim = c,
+            Claimant = c.Claimant!,
+            Title = c.LostItem != null ? c.LostItem.Title : c.FoundItem!.Title,
+            Reporter = c.LostItem != null ? c.LostItem.User! : c.FoundItem!.User!,
+            Made = db.Claims.Count(o => o.ClaimantUserId == c.ClaimantUserId),
+            Rejected = db.Claims.Count(o => o.ClaimantUserId == c.ClaimantUserId && o.Status == ClaimStatus.Rejected),
+            Fraudulent = db.Claims.Count(o => o.ClaimantUserId == c.ClaimantUserId && o.IsFraudulent)
+        }).ToListAsync(ct);
+
+        return new PagedResult<AdminClaimDto>(rows.Select(r => new AdminClaimDto(r.Claim.Id, r.Claim.ItemType, r.Claim.ItemId, r.Title, r.Claim.Status, r.Claim.CreatedAt,
+            r.Claimant.Id, r.Claimant.FullName, r.Claimant.Email!, r.Claimant.AccountState, r.Claimant.PhoneNumberConfirmed, r.Claimant.CreatedAt,
+            r.Made, r.Rejected, r.Fraudulent, r.Reporter.Id, r.Reporter.FullName,
+            r.Claim.Message, r.Claim.Answers.Select(a => new ClaimAnswerDto(a.Question, a.Answer, a.Matches)).ToList(), r.Claim.IdentifierCheck, r.Claim.HandedOverAt,
+            r.Claim.ReportedAt, r.Claim.ReportedByUserId == r.Claimant.Id, r.Claim.ReportReason, r.Claim.ModeratedAt, r.Claim.ModerationNote, r.Claim.IsFraudulent)).ToList(),
+            p, s, total);
+    }
+
+    /// <summary>Private messages are open to moderators only on a claim that was reported to them, and each look is recorded.</summary>
+    public async Task<IReadOnlyList<AdminClaimMessageDto>> ClaimMessagesAsync(Guid adminId, int claimId, CancellationToken ct)
+    {
+        var claim = await db.Claims.AsNoTracking().FirstOrDefaultAsync(c => c.Id == claimId, ct) ?? throw AppException.NotFound("The claim");
+        if (claim.ReportedAt is null) throw AppException.Forbidden("Messages can be read only after one of the two people has reported the claim.");
+        audit.Record(adminId, "claim.messages_read", "Claim", claimId.ToString());
+        await db.SaveChangesAsync(ct);
+        return await db.ClaimMessages.AsNoTracking().Where(m => m.ClaimId == claimId).OrderBy(m => m.Id)
+            .Select(m => new AdminClaimMessageDto(m.SenderUserId == claim.ClaimantUserId, m.Body, m.CreatedAt)).ToListAsync(ct);
+    }
+
+    /// <summary>Records whether a claim was fraudulent. A fraudulent claim that is still open ends at once.</summary>
+    public async Task ReviewClaimAsync(Guid adminId, int claimId, ClaimReviewRequest req, CancellationToken ct)
+    {
+        var claim = await db.Claims.FirstOrDefaultAsync(c => c.Id == claimId, ct) ?? throw AppException.NotFound("The claim");
+        var now = clock.GetUtcNow().UtcDateTime;
+        claim.IsFraudulent = req.Fraudulent;
+        claim.ModeratedAt = now;
+        claim.ModerationNote = req.Note.Trim();
+        audit.Record(adminId, req.Fraudulent ? "claim.marked_fraudulent" : "claim.cleared", "Claim", claimId.ToString());
+        if (req.Fraudulent && claim.Status is (ClaimStatus.Pending or ClaimStatus.Accepted))
+        {
+            claim.Close(ClaimStatus.Rejected, now);
+            await notifications.AddAsync(claim.ClaimantUserId, NotificationType.ClaimRejected, "Your claim was ended by a moderator",
+                "A moderator reviewed one of your claims and ended it.", $"claim-moderated:{claimId}", "Claim", claimId.ToString(), ct);
+            if (await lifecycle.FindAsync(claim.ItemType, claim.ItemId, ct: ct) is { } report)
+            {
+                await notifications.AddAsync(report.UserId, NotificationType.ReportModerated, "A claim on your report was ended",
+                    $"A moderator ended a claim on \"{ReportLifecycleService.Truncate(report.Title)}\" because it looked fraudulent. Do not hand the item to that person.",
+                    $"claim-moderated:{claimId}", "Claim", claimId.ToString(), ct);
+                await lifecycle.ReopenIfNoAcceptedClaimAsync(report, claimId, adminId, ct);
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        jobs.Signal();
+        await notifications.FlushPushAsync(ct);
     }
 
     // ---------- Flags ----------
@@ -287,6 +383,20 @@ public sealed class AdminService(
 
         if (req.Outcome == FlagReviewStatus.Upheld && req.RemoveReport)
             await RemoveReportAsync(adminId, flag.ItemType, flag.ItemId, req.Note, ct);
+        await ShowIfReviewedAsync(adminId, flag.ItemType, flag.ItemId, ct);
+    }
+
+    /// <summary>A report hidden by flags comes back once a moderator has reviewed all of them (unless it was removed).</summary>
+    private async Task ShowIfReviewedAsync(Guid adminId, ItemType type, int id, CancellationToken ct)
+    {
+        if (await lifecycle.FindAsync(type, id, ct: ct) is not { HiddenPendingReview: true } report) return;
+        if (await db.ReportFlags.AnyAsync(f => f.ReviewStatus == FlagReviewStatus.Pending &&
+                (type == ItemType.Lost ? f.LostItemId == id : f.FoundItemId == id), ct)) return;
+        report.HiddenPendingReview = false;
+        audit.Record(adminId, "report.unhidden", type.ToString(), id.ToString());
+        await jobs.EnqueueMatchAsync(type, id, ct);
+        await db.SaveChangesAsync(ct);
+        jobs.Signal();
     }
 
     // ---------- Activity, audit, jobs ----------
@@ -316,6 +426,7 @@ public sealed class AdminService(
             await db.Matches.CountAsync(m => m.MatchStatus == MatchState.Confirmed, ct),
             await db.Claims.CountAsync(c => c.Status == ClaimStatus.Pending, ct),
             await db.Claims.CountAsync(c => c.Status == ClaimStatus.Accepted, ct),
+            await db.Claims.CountAsync(c => c.ReportedAt != null && c.ModeratedAt == null, ct),
             await db.ReportFlags.CountAsync(f => f.ReviewStatus == FlagReviewStatus.Pending, ct),
             await db.BackgroundJobs.CountAsync(j => j.Status == JobStatus.Failed, ct),
             await db.BackgroundJobs.CountAsync(j => j.Status == JobStatus.Pending, ct),

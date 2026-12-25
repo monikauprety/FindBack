@@ -15,6 +15,7 @@ public interface IAppDbContext
     DbSet<ItemImage> ItemImages { get; }
     DbSet<Match> Matches { get; }
     DbSet<Claim> Claims { get; }
+    DbSet<ClaimMessage> ClaimMessages { get; }
     DbSet<Notification> Notifications { get; }
     DbSet<ReportFlag> ReportFlags { get; }
     DbSet<AuditLog> AuditLogs { get; }

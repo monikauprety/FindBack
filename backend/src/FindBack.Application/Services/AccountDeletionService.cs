@@ -30,14 +30,17 @@ public sealed class AccountDeletionService(
         foreach (var r in await db.FoundItems.Where(r => r.UserId == userId && !r.IsDeleted).ToListAsync(ct))
             await lifecycle.ScrubAndDeleteAsync(r, actor, "account_deleted", ct);
 
+        await lifecycle.EndClaimsByAsync(userId, ClaimStatus.Withdrawn, actor, ct);
         foreach (var c in await db.Claims.Where(c => c.ClaimantUserId == userId).ToListAsync(ct))
         {
-            if (c.Status is ClaimStatus.Pending or ClaimStatus.Accepted) c.Status = ClaimStatus.Withdrawn;
             c.Message = "[removed]";
-            c.VerificationAnswer = null;
+            c.Answers.Clear();
+            c.IdentifierCheck = IdentifierCheck.NotAsked;
             c.RespondedAt ??= now;
         }
 
+        db.ClaimMessages.RemoveRange(await db.ClaimMessages.Where(m => m.SenderUserId == userId &&
+            (m.Claim!.ReportedAt == null || m.Claim.ModeratedAt != null)).ToListAsync(ct));
         db.Notifications.RemoveRange(await db.Notifications.Where(n => n.UserId == userId).ToListAsync(ct));
         db.RefreshTokens.RemoveRange(await db.RefreshTokens.Where(t => t.UserId == userId).ToListAsync(ct));
         db.OneTimeCodes.RemoveRange(await db.OneTimeCodes.Where(t => t.UserId == userId).ToListAsync(ct));
@@ -51,6 +54,7 @@ public sealed class AccountDeletionService(
         user.Email = user.UserName = placeholder;
         user.NormalizedEmail = user.NormalizedUserName = placeholder.ToUpperInvariant();
         user.PhoneNumber = null;
+        user.PhoneNumberConfirmed = false;
         user.PasswordHash = null;
         user.SecurityStamp = Guid.NewGuid().ToString("N");
         user.ConcurrencyStamp = Guid.NewGuid().ToString("N");

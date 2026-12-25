@@ -77,6 +77,11 @@ public sealed class AccountController(AuthService auth, ICurrentUser user) : Con
     [HttpPut]
     public Task<UserProfileDto> Update(UpdateProfileRequest req, CancellationToken ct) => auth.UpdateProfileAsync(user.UserId, req, ct);
 
+    /// <summary>Marks the phone number that Firebase linked to the caller's sign-in as verified.</summary>
+    [HttpPost("phone/verify")]
+    [EnableRateLimiting("auth")]
+    public Task<UserProfileDto> VerifyPhone(VerifyPhoneRequest req, CancellationToken ct) => auth.VerifyPhoneAsync(user.UserId, req, ct);
+
     /// <summary>Deletes the caller's account. Needs a Firebase ID token from a sign-in made in the last few minutes.</summary>
     [HttpPost("delete")]
     [EnableRateLimiting("auth")]

@@ -16,6 +16,7 @@ public sealed class RetentionService(
     ReportLifecycleService lifecycle,
     AccountDeletionService deletion,
     IOptions<RetentionOptions> options,
+    IOptions<AbuseOptions> abuse,
     TimeProvider clock,
     ILogger<RetentionService> logger)
 {
@@ -36,6 +37,25 @@ public sealed class RetentionService(
                 affected++;
             }
         }
+
+        // Contact details copied at acceptance are not kept once the sharing period after recovery is over.
+        var sharingEnded = now.AddDays(-abuse.Value.ContactSharingDaysAfterRecovery);
+        foreach (var c in await db.Claims.Where(c => c.SharedOwnerName != null &&
+                     ((c.LostItem != null && c.LostItem.ClosedAt < sharingEnded) || (c.FoundItem != null && c.FoundItem.ClosedAt < sharingEnded)))
+                     .Take(1000).ToListAsync(ct))
+        {
+            c.EraseSharedContact();
+            affected++;
+        }
+
+        // Messages go at the same time, or after the same period once a claim ended; not while moderators still need them.
+        var messages = await db.ClaimMessages.Where(m => (m.Claim!.ReportedAt == null || m.Claim.ModeratedAt != null) &&
+                ((m.Claim.Status != ClaimStatus.Accepted && m.Claim.RespondedAt < sharingEnded) ||
+                 (m.Claim.LostItem != null && (m.Claim.LostItem.IsDeleted || m.Claim.LostItem.ClosedAt < sharingEnded)) ||
+                 (m.Claim.FoundItem != null && (m.Claim.FoundItem.IsDeleted || m.Claim.FoundItem.ClosedAt < sharingEnded))))
+            .Take(1000).ToListAsync(ct);
+        db.ClaimMessages.RemoveRange(messages);
+        affected += messages.Count;
 
         if (o.ReadNotificationRetentionDays is { } nDays and > 0)
         {

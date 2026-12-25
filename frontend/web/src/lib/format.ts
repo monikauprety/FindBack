@@ -48,7 +48,12 @@ export const statusLabel: Record<ReportStatus, string> = {
 
 export const typeLabel: Record<ItemType, string> = { Lost: 'Lost', Found: 'Found' };
 
-export const contactLabel: Record<ContactMethod, string> = { Email: 'Email', Phone: 'Phone', EmailOrPhone: 'Email or phone' };
+export const contactLabel: Record<ContactMethod, string> = { Email: 'Email', Phone: 'Phone', EmailOrPhone: 'Email or phone', InApp: 'Nothing, only messages in FindBack' };
+
+/** What to share with the other person once a claim is accepted. */
+export const CONTACT_OPTIONS: { value: ContactMethod; label: string }[] = [
+  { value: 'InApp', label: 'Nothing, we write in FindBack' }, { value: 'Email', label: 'Email' }, { value: 'Phone', label: 'Phone number' }, { value: 'EmailOrPhone', label: 'Email and phone' },
+];
 
 export const holdingLabel: Record<HoldingArrangement, string> = {
   WithFinder: 'With the finder',
@@ -67,3 +72,13 @@ export const identifierLabel: Record<IdentifierType, string> = {
 export function isOpen(status: ReportStatus): boolean {
   return status === 'Active' || status === 'Matched' || status === 'Claimed';
 }
+
+/** A place text that looks like somebody's home. Listings are public, so the form warns about it. */
+export function looksLikeHomeAddress(...texts: (string | null | undefined)[]): boolean {
+  const t = texts.filter(Boolean).join(' \n ');
+  return /\b(my|our|his|her|their)\s+(home|house|flat|apartment|room)\b/i.test(t)
+    || /\b(house|flat|apartment|apt|room)\s*(no\.?|number|#)?\s*\d/i.test(t)
+    || /\b\d+[a-z]?,?\s+([\p{L}'.-]+\s+){1,3}(street|st|road|rd|avenue|ave|lane|ln|drive|marg|tole|galli)\b/iu.test(t);
+}
+
+export const formatTime = (value: string): string => new Date(/Z|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });

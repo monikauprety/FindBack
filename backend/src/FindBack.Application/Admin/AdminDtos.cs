@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using FindBack.Application.Claims;
 using FindBack.Domain;
 
 namespace FindBack.Application.Admin;
@@ -37,6 +38,22 @@ public sealed record AdminFlagDto(
     int Id, ItemType ItemType, int ItemId, string ItemTitle, FlagReason Reason, string Details, FlagReviewStatus ReviewStatus,
     string? ReviewOutcome, DateTime CreatedAt, DateTime? ReviewedAt, ReportStatusCode ItemStatus);
 
+public sealed record AdminClaimDto(
+    int Id, ItemType ItemType, int ItemId, string ItemTitle, ClaimStatus Status, DateTime CreatedAt,
+    Guid ClaimantId, string ClaimantName, string ClaimantEmail, AccountState ClaimantState, bool ClaimantPhoneVerified, DateTime ClaimantSince,
+    int ClaimantClaims, int ClaimantRejected, int ClaimantFraudulent, Guid ReporterId, string ReporterName,
+    string Message, IReadOnlyList<ClaimAnswerDto> Answers, IdentifierCheck NumberCheck, DateTime? HandedOverAt,
+    DateTime? ReportedAt, bool ReportedByClaimant, string? ReportReason, DateTime? ModeratedAt, string? ModerationNote, bool IsFraudulent);
+
+/// <summary>A message as moderators see it, on a claim that one of the two people reported.</summary>
+public sealed record AdminClaimMessageDto(bool FromClaimant, string Body, DateTime CreatedAt);
+
+public sealed record ClaimReviewRequest
+{
+    public bool Fraudulent { get; init; }
+    [Required, StringLength(500, MinimumLength = 3)] public string Note { get; init; } = string.Empty;
+}
+
 public sealed record FlagReviewRequest
 {
     public FlagReviewStatus Outcome { get; init; }
@@ -48,7 +65,7 @@ public sealed record FlagReviewRequest
 public sealed record StatsDto(
     int TotalUsers, int ActiveUsers, int PendingVerificationUsers, int DeactivatedUsers,
     int OpenLostReports, int OpenFoundReports, int RecoveredReports, int RemovedReports,
-    int ActiveMatches, int ConfirmedMatches, int PendingClaims, int AcceptedClaims, int PendingFlags,
+    int ActiveMatches, int ConfirmedMatches, int PendingClaims, int AcceptedClaims, int ReportedClaims, int PendingFlags,
     int FailedJobs, int PendingJobs, IReadOnlyList<DailyCountDto> ReportsLast30Days);
 
 public sealed record DailyCountDto(DateOnly Date, int Lost, int Found);

@@ -60,8 +60,14 @@ public sealed record DeleteAccountRequest
     [Required, StringLength(4096, MinimumLength = 20)] public string IdToken { get; init; } = string.Empty;
 }
 
+/// <summary>Proof of a phone number: an ID token of the caller's own Firebase user after Firebase linked the number by SMS code.</summary>
+public sealed record VerifyPhoneRequest
+{
+    [Required, StringLength(4096, MinimumLength = 20)] public string IdToken { get; init; } = string.Empty;
+}
+
 public sealed record UserProfileDto(
-    Guid Id, string FullName, string Email, string? PhoneNumber, bool EmailVerified, AccountState AccountState,
+    Guid Id, string FullName, string Email, string? PhoneNumber, bool PhoneVerified, bool EmailVerified, AccountState AccountState,
     IReadOnlyList<string> Roles, DateTime CreatedAt);
 
 public sealed record AuthResult(

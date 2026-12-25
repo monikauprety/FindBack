@@ -19,6 +19,7 @@ public class FindBackDbContext(DbContextOptions<FindBackDbContext> options)
     public DbSet<ItemImage> ItemImages => Set<ItemImage>();
     public DbSet<Match> Matches => Set<Match>();
     public DbSet<Claim> Claims => Set<Claim>();
+    public DbSet<ClaimMessage> ClaimMessages => Set<ClaimMessage>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<ReportFlag> ReportFlags => Set<ReportFlag>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
@@ -57,7 +58,8 @@ public class FindBackDbContext(DbContextOptions<FindBackDbContext> options)
             e.Property(l => l.NormalizedName).HasMaxLength(120).IsRequired();
             e.Property(l => l.AreaOrCity).HasMaxLength(120);
             e.Property(l => l.NormalizedArea).HasMaxLength(120).IsRequired();
-            e.HasIndex(l => new { l.NormalizedName, l.NormalizedArea }).IsUnique();
+            // Only curated places are shared between reports, so only they must be unique.
+            e.HasIndex(l => new { l.NormalizedName, l.NormalizedArea }).IsUnique().HasFilter("[IsCurated] = 1");
             e.HasIndex(l => l.IsCurated);
             e.ToTable(t => t.HasCheckConstraint("CK_Locations_Coordinates",
                 "(Latitude IS NULL AND Longitude IS NULL) OR (Latitude BETWEEN -90 AND 90 AND Longitude BETWEEN -180 AND 180)"));
@@ -82,7 +84,6 @@ public class FindBackDbContext(DbContextOptions<FindBackDbContext> options)
         {
             e.Property(r => r.HoldingLocation).HasMaxLength(200);
             e.Property(r => r.WithheldDetails).HasMaxLength(500);
-            e.Property(r => r.VerificationQuestion).HasMaxLength(200);
             e.HasIndex(r => new { r.StatusId, r.IsDeleted, r.CategoryId, r.FoundDate }).HasDatabaseName("IX_FoundItems_Blocking");
         });
 
@@ -116,8 +117,16 @@ public class FindBackDbContext(DbContextOptions<FindBackDbContext> options)
             e.HasOne(c => c.FoundItem).WithMany().HasForeignKey(c => c.FoundItemId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(c => c.Claimant).WithMany().HasForeignKey(c => c.ClaimantUserId).OnDelete(DeleteBehavior.Restrict);
             e.Property(c => c.Message).HasMaxLength(1000).IsRequired();
-            e.Property(c => c.VerificationAnswer).HasMaxLength(500);
+            e.OwnsMany(c => c.Answers, a => a.ToJson());
+            e.Property(c => c.ReportReason).HasMaxLength(500);
+            e.Property(c => c.ModerationNote).HasMaxLength(500);
             e.Property(c => c.ResponseNote).HasMaxLength(500);
+            e.Property(c => c.SharedOwnerName).HasMaxLength(100);
+            e.Property(c => c.SharedOwnerEmail).HasMaxLength(256);
+            e.Property(c => c.SharedOwnerPhone).HasMaxLength(32);
+            e.Property(c => c.SharedClaimantName).HasMaxLength(100);
+            e.Property(c => c.SharedClaimantEmail).HasMaxLength(256);
+            e.Property(c => c.SharedClaimantPhone).HasMaxLength(32);
             e.HasIndex(c => c.LostItemId);
             e.HasIndex(c => c.FoundItemId);
             // At most one accepted claim per report, enforced by the database even for simultaneous requests.
@@ -127,6 +136,14 @@ public class FindBackDbContext(DbContextOptions<FindBackDbContext> options)
             e.Ignore(c => c.ItemType);
             e.Ignore(c => c.ItemId);
             e.ToTable(t => t.HasCheckConstraint("CK_Claims_OneParent", ExactlyOne("LostItemId", "FoundItemId")));
+        });
+
+        b.Entity<ClaimMessage>(e =>
+        {
+            e.Property(m => m.Body).HasMaxLength(1000).IsRequired();
+            e.HasOne(m => m.Claim).WithMany().HasForeignKey(m => m.ClaimId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(m => m.SenderUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(m => new { m.ClaimId, m.CreatedAt });
         });
 
         b.Entity<Notification>(e =>
@@ -183,6 +200,7 @@ public class FindBackDbContext(DbContextOptions<FindBackDbContext> options)
         b.Entity<OneTimeCode>(e =>
         {
             e.Property(c => c.CodeHash).HasMaxLength(64).IsRequired();
+            e.Property(c => c.Subject).HasMaxLength(20);
             e.HasIndex(c => new { c.UserId, c.Purpose });
             e.HasIndex(c => c.CodeHash);
         });
@@ -225,6 +243,7 @@ public class FindBackDbContext(DbContextOptions<FindBackDbContext> options)
     {
         e.ToTable(table);
         e.Ignore(r => r.StatusCode);
+        e.Ignore(r => r.IsPubliclyVisible);
         e.Ignore(r => r.ItemType);
         e.Ignore(r => r.EventDate);
         e.Property(r => r.Title).HasMaxLength(120).IsRequired();

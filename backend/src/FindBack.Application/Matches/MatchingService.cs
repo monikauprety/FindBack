@@ -8,6 +8,7 @@ using FindBack.Domain;
 using FindBack.Matching;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace FindBack.Application.Matches;
 
@@ -44,6 +45,7 @@ public sealed class MatchingService(
     NotificationService notifications,
     SearchService search,
     AuditService audit,
+    IOptions<AbuseOptions> abuse,
     TimeProvider clock,
     ILogger<MatchingService> logger)
 {
@@ -64,7 +66,7 @@ public sealed class MatchingService(
             ? db.Matches.Where(m => m.LostItemId == id)
             : db.Matches.Where(m => m.FoundItemId == id)).ToListAsync(ct);
 
-        if (report.IsDeleted || !ReportStatuses.IsOpen(report.StatusCode))
+        if (!report.IsPubliclyVisible)
         {
             foreach (var m in existing.Where(m => m.MatchStatus is MatchState.Suggested or MatchState.Confirmed))
             {
@@ -85,6 +87,7 @@ public sealed class MatchingService(
         var byPair = existing.ToDictionary(m => (m.LostItemId, m.FoundItemId));
         var stillQualifying = new HashSet<(int, int)>();
         var created = 0;
+        var alerted = new HashSet<(ItemType, int, Guid)>();
 
         foreach (var (result, rank) in qualifying.Select((r, i) => (r, i)))
         {
@@ -115,10 +118,12 @@ public sealed class MatchingService(
             var lostOwner = type == ItemType.Lost ? report.UserId : await OwnerAsync(ItemType.Lost, key.Item1, ct);
             var foundOwner = type == ItemType.Found ? report.UserId : await OwnerAsync(ItemType.Found, key.Item2, ct);
             var dedupe = $"match:{key.Item1}:{key.Item2}";
-            await notifications.AddAsync(lostOwner, NotificationType.CandidateMatch, "Possible match for your lost item",
+            if (await ShouldAlertAsync(ItemType.Lost, key.Item1, foundOwner, result.IdentifierMatch, alerted, now, ct))
+                await notifications.AddAsync(lostOwner, NotificationType.CandidateMatch, "Possible match for your lost item",
                 $"A found report may describe \"{ReportLifecycleService.Truncate(result.Lost.Title)}\". Review the evidence and decide whether it could be yours.",
                 dedupe, "LostItem", key.Item1.ToString(), ct);
-            await notifications.AddAsync(foundOwner, NotificationType.CandidateMatch, "Possible match for an item you found",
+            if (await ShouldAlertAsync(ItemType.Found, key.Item2, lostOwner, result.IdentifierMatch, alerted, now, ct))
+                await notifications.AddAsync(foundOwner, NotificationType.CandidateMatch, "Possible match for an item you found",
                 $"A lost report may describe \"{ReportLifecycleService.Truncate(result.Found.Title)}\". Review the evidence; a match does not prove ownership.",
                 dedupe, "FoundItem", key.Item2.ToString(), ct);
         }
@@ -142,6 +147,30 @@ public sealed class MatchingService(
 
         await notifications.FlushPushAsync(ct);
         return created;
+    }
+
+    /// <summary>
+    /// Limits alerts, not matches: every match is still listed on the desk. In 24 hours a report's owner is alerted
+    /// once per counterpart account (so one account cannot flood them) and a limited number of times in total. An
+    /// agreeing serial number always alerts: it is the strongest evidence and cannot be produced by posting at random.
+    /// </summary>
+    private async Task<bool> ShouldAlertAsync(ItemType type, int reportId, Guid counterpart, bool identifierMatch,
+        HashSet<(ItemType, int, Guid)> alerted, DateTime now, CancellationToken ct)
+    {
+        if (identifierMatch) return true;
+        if (!alerted.Add((type, reportId, counterpart))) return false;
+        var since = now.AddDays(-1);
+        var alreadyFromThem = type == ItemType.Lost
+            ? await db.Matches.AnyAsync(m => m.LostItemId == reportId && m.GeneratedAt >= since && m.FoundItem!.UserId == counterpart, ct)
+            : await db.Matches.AnyAsync(m => m.FoundItemId == reportId && m.GeneratedAt >= since && m.LostItem!.UserId == counterpart, ct);
+        if (alreadyFromThem) return false;
+
+        var entity = type == ItemType.Lost ? "LostItem" : "FoundItem";
+        var entityId = reportId.ToString();
+        var sent = await db.Notifications.CountAsync(n => n.Type == NotificationType.CandidateMatch && n.RelatedEntityType == entity &&
+                                                          n.RelatedEntityId == entityId && n.CreatedAt >= since, ct) +
+                   db.Notifications.Local.Count(n => n.Id == 0 && n.Type == NotificationType.CandidateMatch && n.RelatedEntityType == entity && n.RelatedEntityId == entityId);
+        return sent < abuse.Value.MaxMatchAlertsPerReportPerDay;
     }
 
     /// <summary>Re-evaluates every open lost report (each pair contains exactly one lost report).</summary>
@@ -190,7 +219,7 @@ public sealed class MatchingService(
             var from = lost.LostDate.AddDays(-s.DateToleranceDays);
             var to = lost.LostDate.AddDays(s.DateWindowDays);
             var rows = await db.FoundItems.AsNoTracking().Include(r => r.Location)
-                .Where(r => !r.IsDeleted && openIds.Contains(r.StatusId) && r.UserId != owner)
+                .Where(r => !r.IsDeleted && !r.HiddenPendingReview && openIds.Contains(r.StatusId) && r.UserId != owner)
                 .Where(r => (blockCategories.Contains(r.CategoryId) && r.FoundDate >= from && r.FoundDate <= to) ||
                             (hash != null && r.UniqueIdentifierHash == hash))
                 .ToListAsync(ct);
@@ -202,7 +231,7 @@ public sealed class MatchingService(
             var from = found.FoundDate.AddDays(-s.DateWindowDays);
             var to = found.FoundDate.AddDays(s.DateToleranceDays);
             var rows = await db.LostItems.AsNoTracking().Include(r => r.Location)
-                .Where(r => !r.IsDeleted && openIds.Contains(r.StatusId) && r.UserId != owner)
+                .Where(r => !r.IsDeleted && !r.HiddenPendingReview && openIds.Contains(r.StatusId) && r.UserId != owner)
                 .Where(r => (blockCategories.Contains(r.CategoryId) && r.LostDate >= from && r.LostDate <= to) ||
                             (hash != null && r.UniqueIdentifierHash == hash))
                 .ToListAsync(ct);

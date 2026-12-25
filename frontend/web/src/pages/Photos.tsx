@@ -8,6 +8,8 @@ import { Icon } from '../components/Icon';
 import { useReportParams } from './ReportDetail';
 
 const MAX = 6;
+/** The seeded category group "Documents & cards" (CategoryRules.cs in the API). */
+const DOCUMENTS = 2;
 const MAX_BYTES = 5 * 1024 * 1024;
 
 /** Downscales large photos in the browser before upload (keeps files small; the server strips metadata). */
@@ -16,7 +18,8 @@ export async function shrink(file: File, maxSide = 1600): Promise<File> {
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
     const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-    if (scale === 1 && file.size <= MAX_BYTES) return file;
+    // A phone stores a sideways JPEG plus a note to turn it. The server drops that note, so turn the picture here.
+    if (scale === 1 && file.size <= MAX_BYTES && file.type === 'image/png') return file;
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
@@ -43,6 +46,7 @@ export function PhotosPage() {
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
   const images = q.data.images;
   const left = MAX - images.length;
+  const isDocument = q.data.category.id === DOCUMENTS || q.data.category.parentId === DOCUMENTS;
 
   const upload = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []).slice(0, left);
@@ -86,6 +90,7 @@ export function PhotosPage() {
           <li>Photograph the item on its own, on a plain surface.</li>
           <li>Crop or cover faces, addresses, ID and card numbers, and anything else personal.</li>
           {type === 'Found' ? <li>Do not show the detail you are keeping private.</li> : null}
+          {isDocument ? <li><strong>This is a document or card: cover the photo, the name and the number.</strong> We show these photos only to someone whose claim you have accepted.</li> : null}
           <li>Location data stored inside photos is removed when they are uploaded.</li>
         </ul>
         {!ack ? <Button variant="outline" onClick={() => setAck(true)}>Understood</Button> : null}

@@ -1,9 +1,9 @@
 import { initializeApp } from 'firebase/app';
 import {
-  FacebookAuthProvider, GoogleAuthProvider, RecaptchaVerifier, browserPopupRedirectResolver, createUserWithEmailAndPassword,
+  FacebookAuthProvider, GoogleAuthProvider, PhoneAuthProvider, RecaptchaVerifier, browserPopupRedirectResolver, createUserWithEmailAndPassword,
   inMemoryPersistence, initializeAuth, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword,
-  signInWithPhoneNumber, signInWithPopup, signOut, updateProfile, verifyBeforeUpdateEmail,
-  type Auth, type ConfirmationResult, type User,
+  signInWithPhoneNumber, signInWithPopup, signOut, updatePhoneNumber, updateProfile, verifyBeforeUpdateEmail,
+  type Auth, type User,
 } from 'firebase/auth';
 import { findBackFirebase } from '@shared/firebase-config';
 
@@ -71,8 +71,25 @@ export async function signInWithFacebook(): Promise<User> {
   return (await signInWithPopup(firebaseAuth(), provider)).user;
 }
 
-/** Sends the SMS code. The invisible reCAPTCHA is Firebase's own abuse check for phone sign-in. */
-export async function sendPhoneCode(phoneNumber: string, recaptchaHost: HTMLElement): Promise<{ confirm: (code: string) => Promise<User>; reset: () => void }> {
+export type SendPhoneCode = (phoneNumber: string, recaptchaHost: HTMLElement) => Promise<{ confirm: (code: string) => Promise<User>; reset: () => void }>;
+
+/** Texts a code that signs the person in with the number. */
+export const sendPhoneCode: SendPhoneCode = (phoneNumber, host) => withRecaptcha(host, async (verifier) => {
+  const confirmation = await signInWithPhoneNumber(firebaseAuth(), phoneNumber, verifier);
+  return async (code) => (await confirmation.confirm(code)).user;
+});
+
+/** Texts a code that links the number to someone who is already signed in, or replaces the number they had. */
+export const linkPhoneCode = (user: User): SendPhoneCode => (phoneNumber, host) => withRecaptcha(host, async (verifier) => {
+  const verificationId = await new PhoneAuthProvider(firebaseAuth()).verifyPhoneNumber(phoneNumber, verifier);
+  return async (code) => {
+    await updatePhoneNumber(user, PhoneAuthProvider.credential(verificationId, code));
+    return user;
+  };
+});
+
+/** The invisible reCAPTCHA is Firebase's own abuse check for text messages. */
+async function withRecaptcha(recaptchaHost: HTMLElement, send: (verifier: RecaptchaVerifier) => Promise<(code: string) => Promise<User>>) {
   // A fresh element per attempt: a cleared verifier cannot render into the same element again.
   const el = recaptchaHost.appendChild(document.createElement('div'));
   const verifier = new RecaptchaVerifier(firebaseAuth(), el, { size: 'invisible' });
@@ -80,14 +97,12 @@ export async function sendPhoneCode(phoneNumber: string, recaptchaHost: HTMLElem
     verifier.clear();
     el.remove();
   };
-  let confirmation: ConfirmationResult;
   try {
-    confirmation = await signInWithPhoneNumber(firebaseAuth(), phoneNumber, verifier);
+    return { confirm: await send(verifier), reset };
   } catch (e) {
     reset();
     throw e;
   }
-  return { confirm: async (code: string) => (await confirmation.confirm(code)).user, reset };
 }
 
 export const resendVerification = (user: User) => withContinue('/verify', (s) => sendEmailVerification(user, s));

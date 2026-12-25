@@ -8,6 +8,7 @@ import { UsersPage } from './pages/UsersPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { ReportDetailPage } from './pages/ReportDetailPage';
 import { FlagsPage } from './pages/FlagsPage';
+import { ClaimsPage } from './pages/ClaimsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { PlacesPage } from './pages/PlacesPage';
 import { MatchingPage } from './pages/MatchingPage';
@@ -17,6 +18,7 @@ import { AuditPage } from './pages/AuditPage';
 const NAV = [
   { to: '/', label: 'Overview', end: true },
   { to: '/flags', label: 'Flags' },
+  { to: '/claims', label: 'Claims' },
   { to: '/reports', label: 'Reports' },
   { to: '/users', label: 'Users' },
   { to: '/categories', label: 'Categories' },
@@ -59,6 +61,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/flags" element={<FlagsPage />} />
+          <Route path="/claims" element={<ClaimsPage />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/reports/:type/:id" element={<ReportDetailPage />} />
           <Route path="/users" element={<UsersPage />} />

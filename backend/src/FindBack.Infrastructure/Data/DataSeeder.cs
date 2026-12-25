@@ -55,7 +55,7 @@ public sealed class DataSeeder(
                 FullName = name,
                 PhoneNumber = phone,
                 AccountState = AccountState.Active,
-                CreatedAt = now,
+                CreatedAt = now.AddDays(-30), // past the limits for new accounts
                 ConsentVersion = "seed",
                 ConsentAcceptedAt = now
             };
@@ -143,7 +143,7 @@ public sealed class DataSeeder(
                 UserId = user, CategoryId = cat, Title = title, Description = desc, Color = color, Brand = brand, Model = model, Material = material,
                 LocationId = loc, FoundDate = date, StatusCode = ReportStatusCode.Active, PreferredContactMethod = ContactMethod.Email, CreatedAt = now, UpdatedAt = now,
                 HoldingArrangement = HoldingArrangement.HandedToOffice, HoldingLocation = held, WithheldDetails = withheld,
-                VerificationQuestion = "Describe something about the item that is not mentioned in this listing."
+                Questions = ["Describe something about the item that is not mentioned in this listing."]
             };
             SearchFields.Apply(r);
             return r;

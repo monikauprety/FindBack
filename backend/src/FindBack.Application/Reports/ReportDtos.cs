@@ -50,7 +50,8 @@ public sealed record FoundReportInput : ReportInputBase
     public HoldingArrangement HoldingArrangement { get; init; }
     [StringLength(200)] public string? HoldingLocation { get; init; }
     [StringLength(500)] public string? WithheldDetails { get; init; }
-    [StringLength(200)] public string? VerificationQuestion { get; init; }
+    /// <summary>One to three questions that every claimant has to answer.</summary>
+    public IReadOnlyList<string> Questions { get; init; } = [];
 }
 
 public sealed record CategoryDto(int Id, string Name, string? Description, int? ParentId, string? ParentName, bool IsActive, int SortOrder);
@@ -90,10 +91,14 @@ public sealed record ReportDetailDto
     public ContactMethod? PreferredContactMethod { get; init; }
     public HoldingArrangement? HoldingArrangement { get; init; }
     public string? HoldingLocation { get; init; }
-    public string? VerificationQuestion { get; init; }
+    public IReadOnlyList<string> Questions { get; init; } = [];
+    /// <summary>Found reports: whether a claimant is asked for the serial, IMEI or document number.</summary>
+    public bool AsksForNumber { get; init; }
     public string? WithheldDetails { get; init; }
     public required ReportStatusCode Status { get; init; }
     public required IReadOnlyList<ImageDto> Images { get; init; }
+    /// <summary>The report has photos of a document, which only an accepted claimant may see.</summary>
+    public bool PhotosHidden { get; init; }
     public required bool IsOwner { get; init; }
     public required DateTime CreatedAt { get; init; }
     public required DateTime UpdatedAt { get; init; }
@@ -102,6 +107,11 @@ public sealed record ReportDetailDto
     /// <summary>For a non-owner: the caller's own claim on this report, if any.</summary>
     public int? MyClaimId { get; init; }
     public ClaimStatus? MyClaimStatus { get; init; }
+    /// <summary>For a non-owner: whether a (new) claim is allowed now, and if not yet, from when.</summary>
+    public bool CanClaim { get; init; }
+    public DateTime? ClaimRetryAt { get; init; }
+    /// <summary>Owner and moderators only: hidden from everyone else until its flags are reviewed.</summary>
+    public bool HiddenPendingReview { get; init; }
 }
 
 public sealed record StatusHistoryDto(ReportStatusCode? FromStatus, ReportStatusCode ToStatus, string? Note, DateTime ChangedAt, bool ChangedByOwner);

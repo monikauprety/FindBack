@@ -54,7 +54,6 @@ export function ReportDetailPage() {
     ...(r.type === 'Found' ? [
       ['Held by', r.holdingArrangement ? holdingLabel[r.holdingArrangement] : null] as [string, string | null],
       ['Kept at', r.holdingLocation] as [string, string | null],
-      ['Question for claimants', r.verificationQuestion] as [string, string | null],
     ] : []),
   ];
 
@@ -66,6 +65,8 @@ export function ReportDetailPage() {
         <h1>{r.title}</h1>
         <FormAlert error={error} />
         {r.isOwner && r.moderationNote ? <Notice tone="warn" title="Note from a moderator">{r.moderationNote}</Notice> : null}
+        {r.isOwner && r.hiddenPendingReview ? <Notice tone="warn" title="Hidden while moderators review it">Several people reported a problem with this listing. Others cannot see it until a moderator has looked at it.</Notice> : null}
+        {r.photosHidden ? <Notice>There are photos, but this is a document or card. They are shown only to the person whose claim is accepted.</Notice> : null}
         {r.images.length > 0 ? (
           <div className="gallery" aria-label={`${r.images.length} photo${r.images.length === 1 ? '' : 's'}`}>
             {r.images.map((img, i) => <Photo key={img.id} path={img.url} alt={`Photo ${i + 1} of ${r.title}`} />)}
@@ -86,7 +87,7 @@ export function ReportDetailPage() {
               <h2>Only you see this</h2>
               <dl className="fields">
                 <dt>Number on file</dt><dd className="mono">{r.hasUniqueIdentifier ? `${identifierLabel[r.uniqueIdentifierType ?? 'Other']} ${r.uniqueIdentifierHint ?? ''}` : 'None'}</dd>
-                {r.type === 'Found' ? <><dt>Private detail</dt><dd>{r.withheldDetails ?? 'None. Consider adding one.'}</dd></> : null}
+                {r.type === 'Found' ? <><dt>Private detail</dt><dd>{r.withheldDetails ?? 'None. Consider adding one.'}</dd><dt>Your questions</dt><dd>{r.questions.length ? <ul>{r.questions.map((x) => <li key={x}>{x}</li>)}</ul> : 'None. Edit the report to add one.'}</dd></> : null}
                 <dt>Shared after a claim is accepted</dt><dd>{r.preferredContactMethod ? contactLabel[r.preferredContactMethod] : ''}</dd>
               </dl>
             </div>
@@ -101,7 +102,7 @@ export function ReportDetailPage() {
               </ul>
               {open ? (
                 <div className="row">
-                  <Button variant="outline" busy={busy} onClick={() => act(type === 'Lost' ? 'Mark this item as recovered? The report closes and leaves search and matching.' : 'Mark this item as returned to its owner? The report closes.', () => reportsApi.recovered(type, id))}>
+                  <Button variant="outline" busy={busy} onClick={() => act(type === 'Lost' ? 'Mark this item as recovered? The report closes and leaves search and matching.' : 'Mark this item as returned to its owner? The report closes. If you accepted a claim, enter the hand-over code on that claim instead: it proves the right person got it.', () => reportsApi.recovered(type, id))}>
                     <Icon name="check" size={18} />{type === 'Lost' ? 'I got it back' : 'Returned to owner'}
                   </Button>
                   <Button variant="plain" onClick={() => act('Withdraw this report? It is hidden from others until you reopen it.', () => reportsApi.withdraw(type, id))}>Withdraw</Button>
@@ -121,11 +122,13 @@ export function ReportDetailPage() {
             <h2>{r.type === 'Found' ? 'Is this yours?' : 'Have you found this?'}</h2>
             <p className="small">
               {r.type === 'Found'
-                ? 'Send a claim and describe something about the item that is not written here. The finder decides whether to share contact details.'
-                : 'Tell the owner what you found and where. They decide whether to share contact details.'}
+                ? 'Send a claim and answer the finder’s questions about the item. If they accept, you can write to each other here.'
+                : 'Tell the owner what you found and where. If they accept, you can write to each other here.'}
             </p>
             {r.myClaimId ? <Link className="btn" to={`/claims/${r.myClaimId}`}>See your claim ({r.myClaimStatus})</Link>
-              : open ? <Link className="btn" to={`${reportPath(type, id)}/claim`}>{r.type === 'Found' ? 'Claim this item' : 'I may have found it'}</Link> : null}
+              : r.canClaim ? <Link className="btn" to={`${reportPath(type, id)}/claim`}>{r.type === 'Found' ? 'Claim this item' : 'I may have found it'}</Link> : null}
+            {r.myClaimId && r.canClaim ? <Link to={`${reportPath(type, id)}/claim`}>Send another claim</Link> : null}
+            {r.claimRetryAt ? <p className="small muted">You can send one more claim from {new Date(r.claimRetryAt).toLocaleString()}.</p> : null}
             <p className="small muted">FindBack does not check who owns anything. Never pay to get an item back.</p>
             <Link to={`${reportPath(type, id)}/flag`} className="row small" style={{ gap: 6 }}><Icon name="flag" size={16} />Report a problem with this listing</Link>
           </div>
